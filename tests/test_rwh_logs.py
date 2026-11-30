@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -51,6 +52,95 @@ class CombatLog(unittest.TestCase):
             os.utime(log, (old, old))  # The game has written nothing for a minute.
             self.assertFalse(rwh_logs.in_combat(log))
         self.assertFalse(rwh_logs.in_combat(Path("/nonexistent/WoWCombatLog.txt")))
+
+
+# Hand-made lines in the layout WoW: Forever writes, COMBAT_LOG_VERSION 22. Its stamps are UTC.
+HEAD22 = "11/30/2026 17:30:00.0000  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,0,BUILD_VERSION,1.60.1,PROJECT_ID,18"
+ME, MOB = ('Player-5000-00000001,"Kilo Nine",0x511,0x80000000',
+           'Creature-0-1-2-3-999-0000000001,"Gnoll Brute",0x10a48,0x80000000')
+
+
+def units(guid, health, top=400):
+    """The 19 advanced unit fields of version 22: GUIDs, health, power, then x, y, map, facing and level."""
+    return f"{guid},0000000000000000,{health},{top},300,0,400,0,0,0,0,200,600,0,-9000.50,120.25,1442,1.5708,20"
+
+
+def v22(swing_kill=True, advanced=True):
+    me, mob = ("Player-5000-00000001", "Creature-0-1-2-3-999-0000000001") if advanced else (None, None)
+    block = lambda guid, health: f"{units(guid, health)}," if advanced else ""
+    lines = [
+        f'11/30/2026 17:38:45.0000  SPELL_DAMAGE,{MOB},{ME},133,"Fireball",0x4,{block(me, 200)}100,100,-1,4,0,0,0,nil,'
+        "nil,nil,ST",
+        f'11/30/2026 17:38:50.0000  SPELL_PERIODIC_DAMAGE,{MOB},{ME},172,"Corruption",0x20,{block(me, 120)}40,40,-1,'
+        "32,0,0,0,nil,nil,nil,ST",
+        f"11/30/2026 17:38:55.0000  SWING_DAMAGE,{MOB},{ME},{block(mob, 500)}33,25,8,1,0,0,0,nil,nil,1" if swing_kill
+        else f'11/30/2026 17:38:55.0000  RANGE_DAMAGE,{MOB},{ME},75,"Shoot",0x1,{block(me, 80)}95,90,15,1,0,0,0,nil,'
+             "nil,nil,ST",
+        "11/30/2026 17:38:55.5000  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,Player-5000-00000001,"
+        '"Kilo Nine",0x511,0x80000000,0']
+    return lines
+
+
+class Version22(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.log = Path(self.scratch.name) / "WoWCombatLog-113026_173000.txt"
+
+    def tearDown(self):
+        self.scratch.cleanup()
+
+    def death(self, *lines):
+        self.log.write_text("\n".join(lines) + "\n")
+        return rwh_logs.last_death(self.log)
+
+    def hits(self, death):
+        keys = ("attacker", "attack", "amount", "overkill", "health")
+        return [tuple(hit[key] for key in keys) for hit in death["hits"]]
+
+    def test_swing_kill(self):
+        death = self.death(HEAD22, *v22())
+        self.assertEqual(death["player"], "Kilo Nine")
+        self.assertEqual(self.hits(death), [("Gnoll Brute", "Fireball", 100, None, 50),
+                                            ("Gnoll Brute", "Corruption", 40, None, 30),
+                                            ("Gnoll Brute", "melee", 33, 8, None)])  # The block is the Brute's.
+        self.assertEqual(death["killer"]["attack"], "melee")
+
+    def test_spell_kill(self):
+        death = self.death(HEAD22, *v22(swing_kill=False))
+        self.assertEqual(self.hits(death)[-1], ("Gnoll Brute", "Shoot", 95, 15, 20))
+
+    def test_advanced_logging_off(self):
+        death = self.death(HEAD22, *v22(advanced=False))
+        self.assertEqual(self.hits(death), [("Gnoll Brute", "Fireball", 100, None, None),
+                                            ("Gnoll Brute", "Corruption", 40, None, None),
+                                            ("Gnoll Brute", "melee", 33, 8, None)])
+
+    def test_header_before_the_tail(self):
+        # The version comes from the log's first line when the tail does not reach it.
+        death = self.death(HEAD22, *["11/30/2026 17:31:00.0000  SPELL_CAST_SUCCESS,junk"] * 12000, *v22())
+        self.assertGreater(self.log.stat().st_size, rwh_logs.TAIL_STEPS[0])
+        self.assertEqual(death["killer"]["overkill"], 8)
+
+    def test_unknown_version_finds_the_unit_fields(self):
+        # No header: the unit fields are found by their x, y and facing, so amounts and health still read right.
+        death = self.death(*v22())
+        self.assertEqual([hit[2] for hit in self.hits(death)], [100, 40, 33])
+        self.assertEqual(death["hits"][0]["health"], 50)
+
+    def test_environmental_type_before_or_after_the_unit_fields(self):
+        for body in (f"Falling,{units('Player-5000-00000001', 0)},70,70,20,1,0,0,0,nil,nil,nil",
+                     f"{units('Player-5000-00000001', 0)},Falling,70,70,20,1,0,0,0,nil,nil,nil"):
+            death = self.death(HEAD22, f"11/30/2026 17:38:55.0000  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,"
+                                       f"0x80000000,0x80000000,{ME},{body}", v22()[-1])
+            self.assertEqual(self.hits(death), [("the world", "falling", 70, 20, 0)], body)
+
+    def test_clock_offset(self):
+        newest = datetime(2026, 11, 30, 17, 38, 55, 500000)  # The UNIT_DIED stamp, the log's newest.
+        for lag, offset in ((-7 * 3600 + 2, -7 * 3600), (1.5, 0), (3 * 86400, 0), (5.5 * 3600 - 3, 5.5 * 3600)):
+            self.death(HEAD22, *v22())
+            os.utime(self.log, (newest.timestamp() + lag,) * 2)  # UTC with a write lag, local, a copy, UTC+5:30.
+            self.assertEqual(rwh_logs.clock_offset(self.log, newest), offset, lag)
+            self.assertEqual(rwh_logs.last_death(self.log)["at"], newest.timestamp() + offset, lag)
 
 
 class Newest(unittest.TestCase):

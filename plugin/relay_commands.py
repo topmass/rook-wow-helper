@@ -90,7 +90,8 @@ def death(argv):
     found = logs.last_death(path)
     if not found:
         return print("The combat log holds no death of yours.")
-    print(f"{found['player']} died at {found['when']:%H:%M:%S}.")
+    at = found["at"]
+    print(f"{found['player']} died {game_mod.age(time.time() - at)}, at {datetime.fromtimestamp(at):%H:%M:%S}.")
     if killer := found["killer"]:
         over = f", {killer['overkill']} past zero" if killer["overkill"] else ""
         print(f"Killing blow: {killer['attacker']}, {killer['attack']}, {killer['amount']} damage{over}.")

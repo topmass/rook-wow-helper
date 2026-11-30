@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -129,6 +130,19 @@ class Events(unittest.TestCase):
             "The player just died. Killing blow: Defias Thug, melee, 140 damage. Say what killed them in one sentence."])
         self.assertEqual(self.watcher.combat.path, new)
         self.assertEqual(self.watcher.poll(), [])
+
+    def test_death_seen_at_its_real_time(self):
+        # A client that stamps 7 hours ahead of local time, a death 60 s before the newest line: seen is the real
+        # time of the death, so Rook judges it stale, not the time the watcher read it.
+        clock = lambda ago: (datetime.now() + timedelta(hours=7, seconds=-ago)).strftime("%m/%d/%Y %H:%M:%S.0000")
+        append(self.logs / "WoWCombatLog-113026_173202.txt",
+               f"{clock(60)}  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,Player-1-00000001,\"Echo Five\","
+               "0x511,0x0,0",
+               f'{clock(0)}  SPELL_AURA_REMOVED,Player-1-00000001,"Echo Five",0x511,0x0,Player-1-00000001,'
+               '"Echo Five",0x511,0x0,13165,"Aspect of the Hawk",0x8,BUFF')
+        now = time.time()
+        (event,) = self.watcher.poll(now=now)
+        self.assertAlmostEqual(event["seen"], now - 60, delta=2)
 
     def test_no_combat_log_waits(self):
         empty = self.scratch / "Empty"

@@ -106,7 +106,9 @@ class Watcher:
         killer = death and death["killer"]
         how = (f" Killing blow: {killer['attacker']}, {killer['attack']}, {killer['amount']} damage." if killer
                else " The combat log shows no hit before it.")
-        return self.event(f"The player just died.{how} Say what killed them in one sentence.", False, now)
+        # seen is when the player died, so Rook drops a death that was old when it was read.
+        seen = min(now, death["at"]) if death else now
+        return self.event(f"The player just died.{how} Say what killed them in one sentence.", False, seen)
 
     @staticmethod
     def event(text, shot, now):

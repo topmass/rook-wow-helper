@@ -18,6 +18,12 @@ TAIL_STEPS = (256 * 1024, 2 * 1024 * 1024, 8 * 1024 * 1024)  # Bytes read from t
 MINE, PLAYER = 0x1, 0x400  # Combat log unit flags: affiliation mine, type player.
 COMBAT_QUIET = 8  # Seconds with no hostile line about the player that end a fight.
 DEATH_WINDOW = 15  # Seconds of hits before a death that the recap keeps.
+# COMBAT_LOG_VERSION -> (advanced unit fields, place of overkill in the damage suffix). 9 is the older layout. 22 is
+# what WoW: Forever writes, checked on a real log: 19 unit fields, then amount, unmitigated amount, overkill.
+LAYOUTS = {9: (17, 1), 22: (19, 2)}
+_VERSION = re.compile(r"COMBAT_LOG_VERSION,(\d+),")
+_GUID = re.compile(r"(Player|Creature|Pet|Vehicle|GameObject)-|0000000000000000\Z")
+_FLOAT = re.compile(r"-?\d+\.\d+\Z")
 _STAMP = re.compile(r"(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))? (\d{1,2}):(\d{2}):(\d{2})\.(\d{1,4})(?:[-+]\d{1,2})?  (.*)")
 
 
@@ -93,40 +99,77 @@ def _number(word):
         return None
 
 
+def _unit_fields(rest):
+    """For a log of unknown version: the advanced unit field count, found by its x and y floats and its facing,
+    which come 5, 4 and 2 fields before its end. 17, the older count, when they are not found."""
+    return next((n for n in range(12, 26) if len(rest) > n and all(_FLOAT.match(rest[n - back]) for back in (5, 4, 2))),
+                17)
+
+
 def _hit(row):
-    """(attacker, attack, amount, overkill, health percent or None) for damage done to a unit, or None."""
+    """(attacker, attack, amount, overkill, health percent or None) for damage done to a unit, or None. row's
+    "version" is its log's COMBAT_LOG_VERSION, or None."""
     event, fields = row["event"], row["fields"]
     if not event.endswith("_DAMAGE") or event.endswith("DURABILITY_DAMAGE"):
         return None
-    rest = fields[9:]
+    rest, layout = fields[9:], LAYOUTS.get(row.get("version"))
+    attack = None
     if event.startswith("SWING"):
         attack = "melee"
     elif event.startswith("ENVIRONMENTAL"):
-        attack, rest = (rest[0].lower() if rest else "the world"), rest[1:]
+        if rest and not _GUID.match(rest[0]):  # The type comes before the unit fields, or after them.
+            attack, rest = rest[0].lower(), rest[1:]
     else:
         attack, rest = (rest[1] if len(rest) > 1 else "a spell"), rest[3:]
     health = None
-    # With advanced logging, 17 unit fields come first: a GUID, an owner GUID, then current and max health.
+    # With advanced logging, the unit fields come first: a GUID, an owner GUID, then current and max health.
     # Their health is the target's only when the first GUID is the target's.
-    if rest and re.match(r"(Player|Creature|Pet|Vehicle|GameObject)-|0000000000000000\Z", rest[0]):
+    if rest and _GUID.match(rest[0]):
         if rest[0] == fields[5] and len(rest) > 3 and (current := _number(rest[2])) is not None and _number(rest[3]):
             health = round(100 * current / _number(rest[3]))
-        rest = rest[17:]
+        rest = rest[layout[0] if layout else _unit_fields(rest):]
+    if attack is None:
+        attack, rest = (rest[0].lower(), rest[1:]) if rest and _number(rest[0]) is None else ("the world", rest)
     if not rest or (amount := _number(rest[0])) is None:
         return None
-    # The damage suffix is amount, overkill, school and 7 more. A client with 11 puts the unmitigated amount second.
-    # ponytail: field count only, unverified on Forever; check against a real log before trusting the overkill.
-    spot = 2 if len(rest) >= 11 else 1
+    # The damage suffix is amount, then overkill or the unmitigated amount and overkill, as LAYOUTS says. For an
+    # unknown version, a suffix of 11 fields puts the unmitigated amount second.
+    spot = layout[1] if layout else 2 if len(rest) >= 11 else 1
     overkill = _number(rest[spot]) if len(rest) > spot else None
-    return row["src"] or "the world", attack, amount, overkill if overkill and overkill > 0 else None, health
+    attacker = row["src"] if row["src"] not in ("", "nil") else "the world"
+    return attacker, attack, amount, overkill if overkill and overkill > 0 else None, health
+
+
+def _head_version(path):
+    """The COMBAT_LOG_VERSION in the log's first line, which the game writes when it starts the log, or None."""
+    with open(path, "rb") as handle:
+        found = _VERSION.search(handle.read(512).partition(b"\n")[0].decode("utf-8", "replace"))
+    return int(found[1]) if found else None
+
+
+def clock_offset(path, newest):
+    """Seconds to add to a log stamp for real time, as a client may stamp in UTC: the log's mtime less its newest
+    stamp, to the nearest 15 minutes. 0 when that is past any time zone, such as for a copied log."""
+    zone = round((os.stat(path).st_mtime - newest.timestamp()) / 900) * 900
+    return zone if abs(zone) <= 14 * 3600 else 0
 
 
 def last_death(path):
-    """The player's last death in the combat log: {"when", "killer", "hits": [...]} with the hits in the
-    DEATH_WINDOW seconds before it, oldest first. None when the tail holds no death of the player."""
+    """The player's last death in the combat log: {"when", "at", "player", "killer", "hits": [...]} with the hits
+    in the DEATH_WINDOW seconds before it, oldest first. when is the log's stamp, at its real unix time. None when
+    the tail holds no death of the player."""
     for size in TAIL_STEPS:
         lines, whole = tail(path, size)
-        rows = [row for row in map(_row, lines) if row]
+        # ponytail: a header before the tail's start comes from the file's first line, so a legacy log that a newer
+        # client appended to reads as the older version until its new header is in the tail.
+        version, rows = _head_version(path), []
+        for line in lines:
+            found = stamp(line)
+            if found and (header := _VERSION.match(found[1])):
+                version = int(header[1])
+            elif row := _row(line):
+                row["version"] = version
+                rows.append(row)
         deaths = [at for at, row in enumerate(rows) if row["event"] == "UNIT_DIED" and _me(row["dst_flags"])]
         if deaths:
             at = deaths[-1]
@@ -139,7 +182,8 @@ def last_death(path):
                     hits.append({"before": round(gap, 1), "attacker": attacker, "attack": attack, "amount": amount,
                                  "overkill": overkill, "health": health})
             killer = next((hit for hit in reversed(hits) if hit["overkill"]), hits[-1] if hits else None)
-            return {"when": death["when"], "player": death["dst"], "killer": killer, "hits": hits}
+            real = death["when"].timestamp() + clock_offset(path, rows[-1]["when"])
+            return {"when": death["when"], "at": real, "player": death["dst"], "killer": killer, "hits": hits}
         if whole:
             return None
     return None

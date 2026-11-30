@@ -1,5 +1,6 @@
 """wowhelp-loot prices: TradeSkillMaster first from a local stand-in server, with its credit, and Auctionator after."""
 import contextlib
+from datetime import datetime
 import io
 import os
 import shutil
@@ -94,9 +95,14 @@ class CombatLogName(unittest.TestCase):
         return 0, out.getvalue()
 
     def test_timestamped_only_then_none(self):
-        (self.logs / "WoWCombatLog.txt").rename(self.logs / "WoWCombatLog-113026_173202.txt")
+        log = self.logs / "WoWCombatLog-113026_173202.txt"
+        (self.logs / "WoWCombatLog.txt").rename(log)
+        # The log stamps in UTC, 7 hours ahead: its newest line says 13:00:05, written at 06:00:06 local time.
+        written = datetime(datetime.now().year, 11, 26, 6, 0, 6).timestamp()
+        os.utime(log, (written, written))
         code, out = self.run_command("wowhelp-death")
         self.assertEqual(code, 0)
+        self.assertRegex(out, r"^Echo Five died [^,]+, at 06:00:05\.\n")
         self.assertIn("Killing blow: Defias Thug, melee, 140 damage, 37 past zero.", out)
         self.assertIn("WoWCombatLog-113026_173202.txt: on.", self.run_command("wowhelp-setup")[1])
         (self.logs / "WoWCombatLog-113026_173202.txt").unlink()
