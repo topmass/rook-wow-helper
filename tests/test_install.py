@@ -1,6 +1,6 @@
 """install.sh end to end, in scratch folders: install, Rook's own plugin list and check, every command through
 Rook's relay.py, then uninstall and show nothing is left. ROOK_CHECKOUT names the Rook checkout to test against."""
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 import shutil
@@ -100,7 +100,7 @@ class Install(unittest.TestCase):
                                   text=True)
         time.sleep(2)
         with open(Path(self.env["ROOK_WOW_DIR"], "Logs/WoWCombatLog.txt"), "a") as out:
-            out.write(datetime.now().strftime("%m/%d/%Y %H:%M:%S.0000") + '  ZONE_CHANGE,1,"Westfall",0\n')
+            out.write(datetime.now(timezone.utc).strftime("%m/%d/%Y %H:%M:%S.0000") + '  ZONE_CHANGE,1,"Westfall",0\n')
         time.sleep(2)
         events.terminate()
         line, _ = events.communicate(timeout=10)

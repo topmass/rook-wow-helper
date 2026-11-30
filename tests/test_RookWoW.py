@@ -171,8 +171,9 @@ io.write("saved flushChat: ", tostring(RookWoWDB.flushChat), "\n")
             "Rook WoW: chat log flush on.", "/rw flush: ", "PLAYER_LEVEL_UP: false true", "saved flushChat: true"])
 
     def test_pin_in_this_or_another_zone(self):
-        # A made-up map tree: the world, a continent, and three zones. The player stands in Ashfen. Each output line
-        # is the add-on's reply, then the waypoint it set, if any.
+        # A made-up map tree: the world, a continent, three zones, and a cave named like a zone and listed before it,
+        # which takes no pin. The player stands in Ashfen. Each output line is the add-on's reply, then the waypoint
+        # it set, if any. Last, a broken parent chain loops, and the add-on still answers.
         pins = r'''
 local set, tracked = nil, false
 SlashCmdList = {}
@@ -181,6 +182,7 @@ function UnitName() return "Echo Five" end
 function GetRealmName() return "Realm One" end
 function print(text) io.write(text, "\n") end
 local maps = { [1] = { mapID = 1, name = "Azeroth", mapType = 1, parentMapID = 0 },
+    [99] = { mapID = 99, name = "Misty Vale", mapType = 4, parentMapID = 101 },
     [10] = { mapID = 10, name = "Northlands", mapType = 2, parentMapID = 1 },
     [100] = { mapID = 100, name = "Misty Vale", mapType = 3, parentMapID = 10 },
     [101] = { mapID = 101, name = "Ashfen", mapType = 3, parentMapID = 10 },
@@ -188,8 +190,8 @@ local maps = { [1] = { mapID = 1, name = "Azeroth", mapType = 1, parentMapID = 0
 local function under(id)
     local out = {}
     for _, info in pairs(maps) do
-        local up = info.parentMapID
-        while up and up ~= 0 and up ~= id do up = maps[up] and maps[up].parentMapID end
+        local up, steps = info.parentMapID, 0
+        while up and up ~= 0 and up ~= id and steps < 10 do up, steps = maps[up] and maps[up].parentMapID, steps + 1 end
         if up == id then out[#out + 1] = info end
     end
     table.sort(out, function(a, b) return a.mapID < b.mapID end)
@@ -204,8 +206,13 @@ C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) tracked = on end }
 UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map = map, x = x, y = y } end }
 dofile(arg[1])
 for _, command in ipairs({ "way 40.5 60 the camp", "way Misty Vale 12.5 80 old mill 2", "way misty VALE 30,30",
-    "way Nowhere Land 30 30", "way Misty Vale 140 60", "way 4.0.0 60", "way Northlands 50 50" }) do
+    "way Nowhere Land 30 30", "way Misty Vale 140 60", "way 4.0.0 60", "way Northlands 50 50", "way Ashfen 20 20",
+    "loop" }) do
     set, tracked = nil, false
+    if command == "loop" then
+        maps[1].parentMapID, C_Map.GetFallbackWorldMapID = 10, function() end
+        command = "way Misty Vale 30 30"
+    end
     SlashCmdList.ROOKWOW(command)
     io.write(set and ("set %d %.3f %.3f %s"):format(set.map, set.x, set.y, tostring(tracked)) or "set nothing", "\n")
 end
@@ -220,7 +227,9 @@ end
             "Rook WoW: I cannot find the zone Nowhere Land.", "set nothing",
             "Rook WoW: I cannot pin that spot on this map.", "set nothing",  # Past 100.
             "Rook WoW: I cannot pin that spot on this map.", "set nothing",  # No number.
-            "Rook WoW: I cannot pin that spot on this map.", "set nothing"])  # The game allows no pin there.
+            "Rook WoW: I cannot pin that spot on this map.", "set nothing",  # The game allows no pin there.
+            "Rook WoW: pin at 20.0, 20.0 in Ashfen.", "set 101 0.200 0.200 true",
+            "Rook WoW: pin at 30.0, 30.0 in Misty Vale.", "set 100 0.300 0.300 true"])  # Found under the loop.
 
 
 if __name__ == "__main__":

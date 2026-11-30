@@ -18,6 +18,9 @@ from test_rwh_game import StandIn, local_only, make_game, tsm_game  # noqa: E402
 import relay_commands  # noqa: E402
 
 CREDIT = "Pricing data from TradeSkillMaster, updated "
+# The fixtures stamp UTC as a machine 7 hours behind it sees it: pin that zone, with no daylight saving.
+os.environ["TZ"] = "America/Phoenix"
+time.tzset()
 
 
 class Loot(unittest.TestCase):
@@ -105,6 +108,10 @@ class CombatLogName(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertRegex(out, r"^Echo Five died [^,]+, at 06:00:05\.\n")
         self.assertIn("Killing blow: Defias Thug, melee, 140 damage, 37 past zero.", out)
+        os.utime(log, (written + 3 * 3600,) * 2)  # Written three hours after its lines: the clock is unknown.
+        self.assertRegex(self.run_command("wowhelp-death")[1],
+                         r"^Echo Five died at 13:00:05 by the game log's own clock, which may be UTC\.\n")
+        os.utime(log, (written, written))
         self.assertIn("WoWCombatLog-113026_173202.txt: on, 1 KB, last written on Nov 26. The game writes it about every "
                       "5 minutes, so deaths and zone changes come within about 5 minutes.\n",
                       self.run_command("wowhelp-setup")[1])

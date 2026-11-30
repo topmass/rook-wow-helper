@@ -246,7 +246,11 @@ end)
 -- The map at the top of the player's map tree, such as the world or a continent, or nil.
 local function topMap()
     local info = safe(C_Map.GetMapInfo, safe(C_Map.GetBestMapForUnit, "player") or 0)
-    while type(info) == "table" and type(info.parentMapID) == "number" and info.parentMapID > 0 do
+    -- At most 20 steps up: a broken parent chain that loops back on itself must not hang the game.
+    for _ = 1, 20 do
+        if not (type(info) == "table" and type(info.parentMapID) == "number" and info.parentMapID > 0) then
+            break
+        end
         local parent = safe(C_Map.GetMapInfo, info.parentMapID)
         if type(parent) ~= "table" then
             break
@@ -257,15 +261,22 @@ local function topMap()
 end
 
 -- (uiMapID, name) of the map with this name in any case, from every map under the world map, or else under the
--- top of the player's map tree. nil when no map has the name.
+-- top of the player's map tree. A map that takes a pin wins over one that does not, such as a city's cave with the
+-- city's name. nil when no map has the name.
 local function findMap(name)
-    local wanted = name:lower()
+    local wanted, fallback = name:lower(), nil
     for _, root in ipairs({ safe(C_Map.GetFallbackWorldMapID) or false, topMap() or false }) do
         for _, info in ipairs(root and safe(C_Map.GetMapChildrenInfo, root, nil, true) or {}) do
             if type(info) == "table" and type(info.name) == "string" and info.name:lower() == wanted then
-                return info.mapID, info.name
+                if safe(C_Map.CanSetUserWaypointOnMap, info.mapID) then
+                    return info.mapID, info.name
+                end
+                fallback = fallback or info
             end
         end
+    end
+    if fallback then
+        return fallback.mapID, fallback.name
     end
 end
 

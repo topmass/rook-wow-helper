@@ -17,6 +17,9 @@ sys.path.insert(0, str(HERE.parent / "plugin"))
 import rwh_events  # noqa: E402
 
 LOGS = HERE / "fixtures/Logs"
+# The fixtures stamp UTC as a machine 7 hours behind it sees it: pin that zone, with no daylight saving.
+os.environ["TZ"] = "America/Phoenix"
+time.tzset()
 HEAD = "COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,0,BUILD_VERSION,1.60.1,PROJECT_ID,18"
 
 
@@ -132,6 +135,60 @@ class Events(unittest.TestCase):
         self.assertEqual(watcher.zone, "Duskwood")
         batch(empty / "WoWCombatLog.txt", zone("Westfall", 30))  # A fresh change after it is told.
         self.assertEqual(list(map(entered, watcher.poll())), ["Westfall"])
+
+    def test_an_idle_flush_is_old_news(self):
+        # The game holds a 2-hour-old zone change, then writes it with nothing newer: its clock is unknown, so it
+        # sets the zone and is never told. Before, the gap was taken for a time zone and it read "0 seconds ago".
+        append(self.combat, zone("Westfall", 7200))
+        self.assertEqual(self.watcher.poll(), [])
+        self.assertEqual(self.watcher.zone, "Westfall")
+        append(self.combat, *recent(DEATH, 7200))
+        self.assertEqual(self.watcher.poll(), [])
+        # A batch written while the player plays pins the clock for this log.
+        batch(self.combat, zone("Duskwood", 30))
+        self.assertEqual(list(map(entered, self.watcher.poll())), ["Duskwood"])
+        # Then a 2-hour-old line, or one exactly as old as this machine's offset from UTC, which looks like local
+        # time, is old news by the pinned clock.
+        for ago in (7200, 7 * 3600):
+            append(self.combat, zone("Feralas", ago))
+            self.assertEqual(self.watcher.poll(), [], ago)
+            append(self.combat, *recent(DEATH, ago))
+            self.assertEqual(self.watcher.poll(), [], ago)
+
+    def test_a_death_past_the_tail(self):
+        # last_death reads at most 8 MiB from the end; Follow reads a batch whole. When last_death cannot find the
+        # death, its age still comes from the death's own line, never from now.
+        with mock.patch.object(rwh_events.logs, "last_death", return_value=None):
+            batch(self.combat, *recent(DEATH, 7200))
+            self.assertEqual(self.watcher.poll(), [])
+            batch(self.combat, *recent(DEATH, 240))
+            self.assertEqual([event["text"] for event in self.watcher.poll()], [
+                "The player died 4 minutes ago. The combat log shows no hit before it. Say what killed them in one "
+                "sentence."])
+
+    def test_a_damaged_save(self):
+        saved = self.scratch / "WTF/Account/ACCOUNT1/SavedVariables/RookWoW.lua"
+        saved.parent.mkdir(parents=True)
+        bump = iter(range(30, 0, -1))  # Each save a second after the one before.
+
+        def write(text):
+            saved.write_text(f"RookWoWDB = {text}\n")
+            at = time.time() - next(bump)
+            os.utime(saved, (at, at))
+            return self.watcher.poll()
+        me = '["current"] = "Echo Five-Realm One"'
+        self.assertEqual(write(f'{{ {me}, ["chars"] = {{ ["Echo Five-Realm One"] = {{ ["level"] = 12 }} }} }}'), [])
+        for damaged in ('"bad"', f'{{ {me}, ["chars"] = "bad" }}',
+                        '{ ["current"] = { }, ["chars"] = { } }',
+                        f'{{ {me}, ["chars"] = {{ ["Echo Five-Realm One"] = "bad" }} }}',
+                        f'{{ {me}, ["chars"] = {{ ["Echo Five-Realm One"] = '
+                        '{ ["level"] = true, ["saved"] = true } } }',
+                        f'{{ {me}, ["chars"] = {{ ["Echo Five-Realm One"] = {{ ["level"] = "13" }} }} }}'):
+            self.assertEqual(write(damaged), [], damaged)
+        # The damaged saves left the level at 12, and a bad saved time is not read: the file's own time is.
+        (event,) = write(f'{{ {me}, ["chars"] = {{ ["Echo Five-Realm One"] = '
+                         '{ ["level"] = 13, ["saved"] = false } } }')
+        self.assertRegex(event["text"], r"^The game's save \d+ seconds ago shows the player at level 13, up from 12 ")
 
     def test_level_up_from_saved_data(self):
         saved = self.scratch / "WTF/Account/ACCOUNT1/SavedVariables/RookWoW.lua"

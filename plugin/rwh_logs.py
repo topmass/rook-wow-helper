@@ -9,7 +9,7 @@ one of the game-event patterns in CHAT_EVENTS pass. Everything else is dropped, 
 can never reach Rook.
 """
 import csv
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 import re
 import stat
@@ -18,6 +18,7 @@ TAIL_STEPS = (256 * 1024, 2 * 1024 * 1024, 8 * 1024 * 1024)  # Bytes read from t
 MINE, PLAYER = 0x1, 0x400  # Combat log unit flags: affiliation mine, type player.
 COMBAT_QUIET = 8  # Seconds with no hostile line about the player that end a fight.
 DEATH_WINDOW = 15  # Seconds of hits before a death that the recap keeps.
+FRESH = 600  # Seconds: while the player plays, the game writes a batch at most about this long after its newest line.
 # COMBAT_LOG_VERSION -> (advanced unit fields, place of overkill in the damage suffix). 9 is the older layout. 22 is
 # what WoW: Forever writes, checked on a real log: 19 unit fields, then amount, unmitigated amount, overkill.
 LAYOUTS = {9: (17, 1), 22: (19, 2)}
@@ -148,15 +149,20 @@ def _head_version(path):
 
 
 def clock_offset(path, newest):
-    """Seconds to add to a log stamp for real time, as a client may stamp in UTC: the log's mtime less its newest
-    stamp, to the nearest 15 minutes. 0 when that is past any time zone, such as for a copied log."""
-    zone = round((os.stat(path).st_mtime - newest.timestamp()) / 900) * 900
-    return zone if abs(zone) <= 14 * 3600 else 0
+    """Seconds to add to a log stamp for real time. A client stamps local time, so 0, or UTC, as WoW: Forever does,
+    so this machine's offset from UTC on that date. The right one puts the newest line at most FRESH seconds before
+    the log's mtime. None when neither does: the game wrote a line long after it happened, such as after an idle
+    spell, or the log is a copy. Then the line's real time is unknown, and no guess is made."""
+    gap = os.stat(path).st_mtime - newest.timestamp()
+    for offset in (0, newest.replace(tzinfo=timezone.utc).timestamp() - newest.timestamp()):
+        if -60 <= gap - offset <= FRESH:
+            return offset
+    return None
 
 
 def last_death(path):
     """The player's last death in the combat log: {"when", "at", "player", "killer", "hits": [...]} with the hits
-    in the DEATH_WINDOW seconds before it, oldest first. when is the log's stamp, at its real unix time. None when
+    in the DEATH_WINDOW seconds before it, oldest first. when is the log's stamp, at its real unix time or None, as clock_offset gives. None when
     the tail holds no death of the player."""
     for size in TAIL_STEPS:
         lines, whole = tail(path, size)
@@ -183,7 +189,8 @@ def last_death(path):
                     hits.append({"before": round(gap, 1), "attacker": attacker, "attack": attack, "amount": amount,
                                  "overkill": overkill, "health": health})
             killer = next((hit for hit in reversed(hits) if hit["overkill"]), hits[-1] if hits else None)
-            real = death["when"].timestamp() + clock_offset(path, latest)
+            offset = clock_offset(path, latest)
+            real = None if offset is None else death["when"].timestamp() + offset
             return {"when": death["when"], "at": real, "player": death["dst"], "killer": killer, "hits": hits}
         if whole:
             return None
@@ -347,6 +354,8 @@ class Follow:
             self.key, self.offset = key, info.st_size
         elif key != self.key or info.st_size < self.offset:
             self.key, self.offset, self.rest = key, 0, b""
+        if info.st_size == self.offset:  # Nothing new: an idle look opens nothing.
+            return
         try:
             with open(self.path, "rb") as handle:
                 handle.seek(self.offset)

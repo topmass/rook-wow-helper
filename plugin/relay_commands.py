@@ -80,7 +80,11 @@ def setup(argv):
         if not path:
             print(f"{stem}.txt: off: type {command} in the game to turn it on.")
             continue
-        info = path.stat()
+        try:
+            info = path.stat()
+        except OSError:
+            print(f"{path.name}: on, but I could not read it.")
+            continue
         size = (f"{info.st_size / 1048576:.1f} MB" if info.st_size >= 1048576 else
                 f"{max(1, round(info.st_size / 1024))} KB")
         state = (f"on, {size}, last written {game_mod.age(time.time() - info.st_mtime)}" if info.st_size else
@@ -103,7 +107,10 @@ def death(argv):
     if not found:
         return print("The combat log holds no death of yours.")
     at = found["at"]
-    print(f"{found['player']} died {game_mod.age(time.time() - at)}, at {datetime.fromtimestamp(at):%H:%M:%S}.")
+    if at is None:  # The game wrote the log long after the death, so its clock cannot be matched to this one.
+        print(f"{found['player']} died at {found['when']:%H:%M:%S} by the game log's own clock, which may be UTC.")
+    else:
+        print(f"{found['player']} died {game_mod.age(time.time() - at)}, at {datetime.fromtimestamp(at):%H:%M:%S}.")
     if killer := found["killer"]:
         over = f", {killer['overkill']} past zero" if killer["overkill"] else ""
         print(f"Killing blow: {killer['attacker']}, {killer['attack']}, {killer['amount']} damage{over}.")

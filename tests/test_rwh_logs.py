@@ -12,6 +12,9 @@ sys.path.insert(0, str(HERE.parent / "plugin"))
 import rwh_logs  # noqa: E402
 
 LOGS = HERE / "fixtures/Logs"
+# The fixtures stamp UTC as a machine 7 hours behind it sees it: pin that zone, with no daylight saving.
+os.environ["TZ"] = "America/Phoenix"
+time.tzset()
 
 
 class CombatLog(unittest.TestCase):
@@ -139,11 +142,23 @@ class Version22(unittest.TestCase):
 
     def test_clock_offset(self):
         newest = datetime(2026, 11, 30, 17, 38, 55, 500000)  # The UNIT_DIED stamp, the log's newest.
-        for lag, offset in ((-7 * 3600 + 2, -7 * 3600), (1.5, 0), (3 * 86400, 0), (5.5 * 3600 - 3, 5.5 * 3600)):
+        # UTC with a write lag, UTC written 4 minutes late, local time, a copy, and a zone not this machine's.
+        for lag, offset in ((-7 * 3600 + 2, -7 * 3600), (-7 * 3600 + 240, -7 * 3600), (1.5, 0), (3 * 86400, None),
+                            (5.5 * 3600 - 3, None)):
             self.death(HEAD22, *v22())
-            os.utime(self.log, (newest.timestamp() + lag,) * 2)  # UTC with a write lag, local, a copy, UTC+5:30.
+            os.utime(self.log, (newest.timestamp() + lag,) * 2)
             self.assertEqual(rwh_logs.clock_offset(self.log, newest), offset, lag)
-            self.assertEqual(rwh_logs.last_death(self.log)["at"], newest.timestamp() + offset, lag)
+            self.assertEqual(rwh_logs.last_death(self.log)["at"],
+                             None if offset is None else newest.timestamp() + offset, lag)
+
+    def test_an_idle_gap_is_no_clock(self):
+        # UTC lines the game holds two hours, then writes: the gap is not taken for a time zone, so the time of the
+        # lines stays unknown instead of looking fresh.
+        newest = datetime(2026, 11, 30, 17, 38, 55, 500000)
+        self.death(HEAD22, *v22())
+        os.utime(self.log, (newest.timestamp() - 7 * 3600 + 2 * 3600,) * 2)
+        self.assertIsNone(rwh_logs.clock_offset(self.log, newest))
+        self.assertIsNone(rwh_logs.last_death(self.log)["at"])
 
     def test_clock_offset_after_later_lines(self):
         # The player dies, then zones or turns the log on again half an hour later with no fight. Those lines have

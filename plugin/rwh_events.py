@@ -76,28 +76,27 @@ class Watcher:
         self.combat, self.game = logs.Follow(logs_dir, "WoWCombatLog"), logs_dir.parent
         self.who, self.zone, self.left = who, None, {}  # left: zone -> when the player left it.
         self.saved, self.levels = None, {}  # The saved file's mtime at the last look, and each character's level.
+        self.pinned = None  # (log key, clock offset): found once per log while the game writes it, then kept.
 
     def poll(self, now=None):
         """The events in the lines written since the last look, and a level-up in a new save."""
         now = time.time() if now is None else now
-        zones, died, newest, start = [], False, None, False
+        zones, died, newest, start = [], None, None, False
         for line in self.combat.lines():
             found = logs.stamp(line)
             newest = found[0] if found else newest
             if logs.my_death(line):
-                died = True
+                died = found[0]  # The stamp of the batch's last death.
             elif change := logs.zone_change(line):
                 zones.append((*change, start))
             start = "COMBAT_LOG_VERSION," in line  # The log's start writes the header, then the zone it starts in.
         events = []
+        offset = self.offset(newest)
         if zones:
-            try:
-                offset = logs.clock_offset(self.combat.path, newest)
-            except OSError:
-                offset = 0
             told = None
             for when, zone, at_start in zones:
-                at = min(now, when.timestamp() + offset)
+                # With no known clock, a line's time is unknown: it sets the state and is never told.
+                at = min(now, when.timestamp() + offset) if offset is not None else now - BACKLOG - 1
                 if zone == self.zone:
                     continue
                 if self.zone:
@@ -107,11 +106,25 @@ class Watcher:
                     told = (zone, at)
             if told and told[0] == self.zone:  # Only the zone a batch ends in is told: one turn at most.
                 events.append(self.zone_event(*told, now))
-        if died and (death := self.death_event(now)):  # One death is one turn.
-            events.append(death)
+        died_at = min(now, died.timestamp() + offset) if died and offset is not None else None
+        if died_at is not None and now - died_at <= BACKLOG:  # One death per batch is one turn.
+            events.append(self.death_event(died, died_at, now))
         if level := self.level_event(now):
             events.append(level)
         return events
+
+    def offset(self, newest):
+        """The log's clock offset, found once per log from a batch the game wrote while the player played, then
+        kept, so a later batch written long after its lines cannot change it. None until it is found."""
+        if self.pinned and self.pinned[0] == self.combat.key:
+            return self.pinned[1]
+        try:
+            found = logs.clock_offset(self.combat.path, newest) if newest else None
+        except OSError:
+            found = None
+        if found is not None:
+            self.pinned = (self.combat.key, found)
+        return found
 
     def zone_event(self, zone, at, now):
         given = tips(self.who(), zone)
@@ -121,36 +134,36 @@ class Watcher:
                           f'Run relay.py wowhelp-quest --tip "{zone}" "<your tip>" once: it saves the tip and lists '
                           "their quests. Then add one line on a quest here, if one fits.", True, now)
 
-    def death_event(self, now):
+    def death_event(self, when, at, now):
+        """The death stamped when, at its real time at. The killing blow comes from last_death, only when that finds
+        this same death in the log's tail."""
         try:
             death = logs.last_death(self.combat.path)
         except OSError:
             death = None
-        killer = death and death["killer"]
+        killer = death and death["when"] == when and death["killer"]
         how = (f" Killing blow: {killer['attacker']}, {killer['attack']}, {killer['amount']} damage." if killer
                else " The combat log shows no hit before it.")
-        at = min(now, death["at"]) if death else now
-        if now - at > BACKLOG:
-            return None
         return self.event(f"The player died {game.age(now - at)}.{how} Say what killed them in one sentence.",
                           False, now)
 
     def level_event(self, now):
         """A level-up between two saves of the Rook WoW add-on, which saves at /reload and logout. The first look
-        only notes each level, and so does a save older than BACKLOG. The text gives the newer save's age."""
+        only notes each level, and so does a save older than BACKLOG. The save time is the file's mtime. A damaged
+        file gives nothing."""
         path = game.account_file(self.game, "RookWoW")
         mtime = game._mtime(path) if path else None
         if mtime == self.saved:
             return None
         self.saved = mtime
         data, _ = game.rookwow(self.game) if path else (None, None)
-        char = ((data or {}).get("chars") or {}).get((data or {}).get("current"))
-        if not isinstance(char, dict) or not isinstance(char.get("level"), int):
+        key, chars = (data.get("current"), data.get("chars")) if isinstance(data, dict) else (None, None)
+        char = chars.get(key) if isinstance(chars, dict) and isinstance(key, str) else None
+        level = char.get("level") if isinstance(char, dict) else None
+        if type(level) is not int:  # Not a bool, a string or a table.
             return None
-        key, level = data["current"], char["level"]
         old, self.levels[key] = self.levels.get(key), level
-        saved = char["saved"] if isinstance(char.get("saved"), (int, float)) else now
-        at = min(now, saved)
+        at = min(now, mtime)
         if not isinstance(old, int) or level <= old or now - at > BACKLOG:
             return None
         return self.event(f"The game's save {game.age(now - at)} shows the player at level {level}, up from {old} at "
