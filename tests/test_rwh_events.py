@@ -46,6 +46,17 @@ def batch(path, *lines):
                          '"Echo Five",0x511,0x0,13165,"Aspect of the Hawk",0x8,BUFF')
 
 
+def recent(lines, ago=0):
+    """The lines with their stamps moved, in Forever's clock, so the last is ago seconds old."""
+    parsed = [rwh_events.logs.stamp(line) for line in lines]
+    shift = datetime.now() + timedelta(hours=7, seconds=-ago) - parsed[-1][0]
+    return [f"{(when + shift).strftime('%m/%d/%Y %H:%M:%S.%f')[:-2]}  {text}" for when, text in parsed]
+
+
+DEATH = (LOGS / "WoWCombatLog.txt").read_text().splitlines()[-6:]  # Hits, then the player's death, from Nov 26.
+TOLD = "The player died {}. Killing blow: Defias Thug, melee, 140 damage. Say what killed them in one sentence."
+
+
 class Events(unittest.TestCase):
     def setUp(self):
         self.scratch = Path(tempfile.mkdtemp(prefix="rwh-events-"))
@@ -62,36 +73,43 @@ class Events(unittest.TestCase):
         shutil.rmtree(self.scratch)
 
     def test_zone_change(self):
-        batch(self.combat, zone("Westfall", 20), f'{clock(19)}  MAP_CHANGE,1436,"Westfall",0,0,0,0')
+        # A batch that comes 4 minutes late: the text gives the line's age, and seen is when the helper read it, so
+        # Rook's 30 s rule measures only Rook's own wait.
+        batch(self.combat, zone("Westfall", 240), f'{clock(239)}  MAP_CHANGE,1436,"Westfall",0,0,0,0')
         now = time.time()
         events = self.watcher.poll(now=now)
         self.assertEqual(len(events), 1, events)
         self.assertEqual(events[0]["shot"], True)
-        # seen is the line's stamp plus the log's clock offset, not the time of the read.
-        self.assertAlmostEqual(events[0]["seen"], now - 20, delta=2)
-        self.assertRegex(events[0]["text"], r"^The player entered Westfall 2[01] seconds ago\. Give one short "
+        self.assertEqual(events[0]["seen"], round(now))
+        self.assertRegex(events[0]["text"], r"^The player entered Westfall 4 minutes ago\. Give one short "
                                             r"gold-making tip that fits Westfall\. Run relay\.py wowhelp-quest --tip")
         self.assertNotIn("just", events[0]["text"])
-        batch(self.combat, zone("Westfall", 15))  # The same zone again is no change.
+        batch(self.combat, zone("Westfall", 235))  # The same zone again is no change.
         self.assertEqual(self.watcher.poll(), [])
-        # The wait counts from when the player left a zone, by the lines' own times.
-        batch(self.combat, zone("Duskwood", 2000))
-        self.assertEqual(list(map(entered, self.watcher.poll())), ["Duskwood"])
-        batch(self.combat, zone("Westfall", 1990))  # Westfall was left 10 s before.
-        self.assertEqual(self.watcher.poll(), [])
-        batch(self.combat, zone("Elwynn Forest", 1980))
-        self.assertEqual(list(map(entered, self.watcher.poll())), ["Elwynn Forest"])
-        batch(self.combat, zone("Westfall", 1000))  # Left 990 s before, more than ZONE_REPEAT.
-        self.assertEqual(list(map(entered, self.watcher.poll())), ["Westfall"])
+        # The wait counts from when the player left a zone, by the lines' own times. ZONE_REPEAT is cut to 100 s
+        # here, so the steps fit inside BACKLOG.
+        with mock.patch.object(rwh_events, "ZONE_REPEAT", 100):
+            batch(self.combat, zone("Duskwood", 500))
+            self.assertEqual(list(map(entered, self.watcher.poll())), ["Duskwood"])
+            batch(self.combat, zone("Westfall", 490))  # Westfall was left 10 s before.
+            self.assertEqual(self.watcher.poll(), [])
+            batch(self.combat, zone("Elwynn Forest", 480))
+            self.assertEqual(list(map(entered, self.watcher.poll())), ["Elwynn Forest"])
+            batch(self.combat, zone("Westfall", 300))  # Left 180 s before, more than ZONE_REPEAT.
+            self.assertEqual(list(map(entered, self.watcher.poll())), ["Westfall"])
         # A log's start writes its header, then the zone it starts in: that sets the zone with no event.
         batch(self.combat, f"{clock(5)}  {HEAD}", zone("Tanaris", 5))
         self.assertEqual(self.watcher.poll(), [])
         self.assertEqual(self.watcher.zone, "Tanaris")
+        # A zone change older than BACKLOG is old news: it sets the zone, and is never told.
+        batch(self.combat, zone("Duskwood", rwh_events.BACKLOG + 60))
+        self.assertEqual(self.watcher.poll(), [])
+        self.assertEqual(self.watcher.zone, "Duskwood")
 
     def test_a_batch_along_a_border(self):
         # One batch, as the game writes it: Orgrimmar, then back and forth at the gate, then The Barrens. Only the
         # zone the batch ends in is told, once.
-        batch(self.combat, zone("Orgrimmar", 2000))
+        batch(self.combat, zone("Orgrimmar", 500))
         self.assertEqual(list(map(entered, self.watcher.poll())), ["Orgrimmar"])
         batch(self.combat, *(zone(name, 30 - step) for step, name in enumerate(
             ("Durotar", "Orgrimmar", "Durotar", "Orgrimmar", "The Barrens"))))
@@ -100,7 +118,20 @@ class Events(unittest.TestCase):
         batch(self.combat, zone("Mulgore", 20), zone("The Barrens", 19), zone("Mulgore", 18))
         (event,) = self.watcher.poll()
         self.assertEqual(entered(event), "Mulgore")
-        self.assertAlmostEqual(event["seen"], time.time() - 20, delta=2)
+        self.assertRegex(event["text"], r"Mulgore 2[01] seconds ago\.")
+
+    def test_old_lines_are_state_not_news(self):
+        # The helper starts with no log, and the game then writes one that starts two hours back, such as after a
+        # sleep. Nothing in it is told; the zone it ends in becomes the zone.
+        empty = self.scratch / "Empty"
+        empty.mkdir()
+        watcher = rwh_events.Watcher(empty, lambda: "Echo Five")
+        self.assertEqual(watcher.poll(), [])
+        batch(empty / "WoWCombatLog.txt", zone("Stormwind City", 7200), *recent(DEATH, 7000), zone("Duskwood", 6900))
+        self.assertEqual(watcher.poll(), [])
+        self.assertEqual(watcher.zone, "Duskwood")
+        batch(empty / "WoWCombatLog.txt", zone("Westfall", 30))  # A fresh change after it is told.
+        self.assertEqual(list(map(entered, watcher.poll())), ["Westfall"])
 
     def test_level_up_from_saved_data(self):
         saved = self.scratch / "WTF/Account/ACCOUNT1/SavedVariables/RookWoW.lua"
@@ -113,13 +144,13 @@ class Events(unittest.TestCase):
             os.utime(saved, (at, at))
         save(12, 600)
         self.assertEqual(self.watcher.poll(), [])  # The first look only notes the level.
-        save(13, 5)
+        save(13, 240)  # Noticed now, saved 4 minutes ago.
         now = time.time()
         (event,) = self.watcher.poll(now=now)
         self.assertEqual(event["shot"], False)
-        self.assertAlmostEqual(event["seen"], now - 5, delta=2)
-        self.assertRegex(event["text"], r"^The game's save [4-6] seconds ago shows the player at level 13, up from "
-                                        r"12 at the save before\. Say one short line about it\.$")
+        self.assertEqual(event["seen"], round(now))
+        self.assertEqual(event["text"], "The game's save 4 minutes ago shows the player at level 13, up from 12 at the "
+                                        "save before. Say one short line about it.")
         self.assertEqual(self.watcher.poll(), [])  # No new save.
         save(13, 3)
         self.assertEqual(self.watcher.poll(), [])  # A save at the same level.
@@ -129,21 +160,24 @@ class Events(unittest.TestCase):
         os.utime(saved, (time.time() - 1,) * 2)
         with mock.patch("sys.stderr"):
             self.assertEqual(self.watcher.poll(), [])
-        save(14, 0)
+        save(14, rwh_events.BACKLOG + 60)  # A save older than BACKLOG is old news: it only notes the level.
+        self.assertEqual(self.watcher.poll(), [])
+        save(15, 0)
         self.assertEqual([event["text"].split(" shows ")[1][:26] for event in self.watcher.poll()],
-                         ["the player at level 14, up"])
+                         ["the player at level 15, up"])
 
     def test_death(self):
-        append(self.combat, *(LOGS / "WoWCombatLog.txt").read_text().splitlines()[-6:])
-        # The fixture's lines are days old, and the event says so: seen is the death's own time.
-        (event,) = self.watcher.poll()
-        self.assertEqual(event["text"], "The player died on Nov 26. Killing blow: Defias Thug, melee, 140 damage. "
-                                        "Say what killed them in one sentence.")
-        self.assertEqual(event["shot"], False)
-        self.assertLess(event["seen"], time.time() - 86400)
+        # The fixture's death is days old: old news, never told.
+        append(self.combat, *DEATH)
+        self.assertEqual(self.watcher.poll(), [])
+        # The same death 4 minutes ago, read now: told with its age, and seen when read.
+        append(self.combat, *recent(DEATH, 240))
+        now = time.time()
+        (event,) = self.watcher.poll(now=now)
+        self.assertEqual(event, {"text": TOLD.format("4 minutes ago"), "shot": False, "seen": round(now)})
         # Another player's death is not the player's.
-        append(self.combat, '11/26 13:01:00.000  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,'
-                            'Player-1-00000002,"Bravo Two",0x514,0x0')
+        append(self.combat, *recent(['11/26 13:01:00.000  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,'
+                                     'Player-1-00000002,"Bravo Two",0x514,0x0']))
         self.assertEqual(self.watcher.poll(), [])
 
     def test_player_chat_gives_nothing(self):
@@ -187,28 +221,29 @@ class Events(unittest.TestCase):
 
     def test_a_new_timestamped_combat_log(self):
         # The game starts a new timestamped log mid-session: the tailer moves to it and reads it from its start, so
-        # its first line, a death, is seen. The old log, with its own old death, is never read again.
+        # its first lines, a death, are seen. A start full of hours-old lines is never replayed.
         new = self.logs / "WoWCombatLog-113026_173202.txt"
-        append(new, *(LOGS / "WoWCombatLog.txt").read_text().splitlines()[-6:])
+        append(new, *DEATH)
         os.utime(self.combat, (time.time() - 60,) * 2)
-        self.assertEqual([event["text"] for event in self.watcher.poll()], [
-            "The player died on Nov 26. Killing blow: Defias Thug, melee, 140 damage. Say what killed them in one "
-            "sentence."])
+        self.assertEqual(self.watcher.poll(), [])  # Its death is from Nov 26.
         self.assertEqual(self.watcher.combat.path, new)
+        new.unlink()
+        append(new, *recent(DEATH, 20))
+        self.assertEqual([event["text"] for event in self.watcher.poll()], [TOLD.format("20 seconds ago")])
         self.assertEqual(self.watcher.poll(), [])
 
-    def test_death_seen_at_its_real_time(self):
-        # A client that stamps 7 hours ahead of local time, a death 60 s before the newest line: seen is the real
-        # time of the death, so Rook judges it stale, not the time the watcher read it.
+    def test_death_age_from_the_stamp(self):
+        # A client that stamps 7 hours ahead of local time, a death 61 s before the newest line: the text gives
+        # the death's real age; seen is the read.
         append(self.logs / "WoWCombatLog-113026_173202.txt",
-               f"{clock(60)}  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,Player-1-00000001,\"Echo Five\","
+               f"{clock(61)}  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,Player-1-00000001,\"Echo Five\","
                "0x511,0x0,0",
                f'{clock(0)}  SPELL_AURA_REMOVED,Player-1-00000001,"Echo Five",0x511,0x0,Player-1-00000001,'
                '"Echo Five",0x511,0x0,13165,"Aspect of the Hawk",0x8,BUFF')
         now = time.time()
         (event,) = self.watcher.poll(now=now)
-        self.assertAlmostEqual(event["seen"], now - 60, delta=2)
-        self.assertRegex(event["text"], r"^The player died 6[01] seconds ago\. ")
+        self.assertEqual(event["seen"], round(now))
+        self.assertRegex(event["text"], r"^The player died 6[12] seconds ago\. ")
 
     def test_no_combat_log_waits(self):
         empty = self.scratch / "Empty"
@@ -216,7 +251,7 @@ class Events(unittest.TestCase):
         watcher = rwh_events.Watcher(empty, lambda: "Echo Five")
         self.assertEqual(watcher.poll(), [])
         self.assertEqual(watcher.poll(), [])
-        append(empty / "WoWCombatLog-113026_173202.txt", *(LOGS / "WoWCombatLog.txt").read_text().splitlines()[-6:])
+        append(empty / "WoWCombatLog-113026_173202.txt", *recent(DEATH))
         self.assertEqual(len(watcher.poll()), 1)
 
     def test_tip_notebook(self):

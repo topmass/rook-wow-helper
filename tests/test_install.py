@@ -105,7 +105,7 @@ class Install(unittest.TestCase):
         events.terminate()
         line, _ = events.communicate(timeout=10)
         self.assertEqual(events.returncode, 0)
-        self.assertRegex(json.loads(line)["text"], r"^The player entered Westfall \d+ seconds ago\. ")
+        self.assertRegex(json.loads(line)["text"], r"^The player entered Westfall \d+ seconds? ago\. ")
         code, out = self.relay("wowhelp-quest", "--tip", "Westfall", "Sell the Linen Cloth.")
         self.assertIn("Quest log", out)
         self.assertTrue((self.base / "state/rook/plugins/rook-wow-helper/tips.json").is_file())

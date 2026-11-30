@@ -88,7 +88,7 @@ A Rook build with plugin event support speaks up on its own when you enter a new
 - **A level-up** gets one line, after the next `/reload` or logout.
 - **A death** gets what killed you, in one sentence.
 
-Fights get no running commentary. Each event carries the time it happened, and Rook says how long ago that was. Rook drops an event older than 30 seconds. The combat log comes in batches about 5 minutes apart, so many zone changes and deaths are too old by the time Rook reads them, and Rook stays quiet. Only the zone you end a batch in is told, and a zone you left less than 10 minutes ago is not told again.
+Fights get no running commentary. The combat log comes in batches about 5 minutes apart, so each event says how long ago it happened, such as "3 minutes ago". Rook drops an event it could not speak within 30 seconds of reading it, such as through a call. An event more than 10 minutes old when read is never told, such as one from before Rook started. Only the zone you end a batch in is told, and a zone you left less than 10 minutes ago is not told again.
 
 ### Optional chat log flush
 

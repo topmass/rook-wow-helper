@@ -2,8 +2,10 @@
 add-on's saved data.
 
 relay.py wowhelp-events prints one JSON line for each, {"text": ..., "shot": true or false, "seen": unix time}, and
-Rook speaks it as a turn. seen is when the event happened. The game writes the combat log in batches about every 5
-minutes, so an event can be minutes old when it is read, and Rook drops one that is too old. Only the lines that
+Rook speaks it as a turn. The game writes the combat log in batches about every 5 minutes, so an event can be minutes
+old when it is read. The text says how old, from the line's stamp. seen is when this helper read it, so Rook's own
+rule for stale turns measures only Rook's own wait, such as a call. An event older than BACKLOG when read is old news,
+such as from before the helper started: it sets the state and is never told. Only the lines that
 rwh_logs.zone_change and rwh_logs.my_death allow pass, so nothing a player says reaches Rook. Fights get no events
 of their own.
 
@@ -22,6 +24,10 @@ import rwh_logs as logs
 
 POLL = 1  # Seconds between looks at the logs, as Rook's own game watcher.
 ZONE_REPEAT = 600  # Seconds after leaving a zone before it is told again: a road along a border crosses it.
+# Seconds past which an event is old news. The game writes the combat log about every 5 minutes, so a batch's oldest
+# line is about 5 minutes old; 10 minutes leaves room for one late batch. Older lines come from before the helper
+# started, a new log read from its start, or a gap such as a sleep.
+BACKLOG = 600
 
 
 def notebook_path():
@@ -97,23 +103,23 @@ class Watcher:
                 if self.zone:
                     self.left[self.zone] = at
                 self.zone = zone
-                if not at_start and at - self.left.get(zone, -ZONE_REPEAT) >= ZONE_REPEAT:
+                if not at_start and now - at <= BACKLOG and at - self.left.get(zone, -ZONE_REPEAT) >= ZONE_REPEAT:
                     told = (zone, at)
             if told and told[0] == self.zone:  # Only the zone a batch ends in is told: one turn at most.
                 events.append(self.zone_event(*told, now))
-        if died:  # One death is one turn.
-            events.append(self.death_event(now))
+        if died and (death := self.death_event(now)):  # One death is one turn.
+            events.append(death)
         if level := self.level_event(now):
             events.append(level)
         return events
 
-    def zone_event(self, zone, seen, now):
+    def zone_event(self, zone, at, now):
         given = tips(self.who(), zone)
         before = f", and not one you gave before: {' '.join(given)}" if given else ""
-        return self.event(f"The player entered {zone} {game.age(now - seen)}. Give one short gold-making tip that "
+        return self.event(f"The player entered {zone} {game.age(now - at)}. Give one short gold-making tip that "
                           f"fits {zone}{before}. "
                           f'Run relay.py wowhelp-quest --tip "{zone}" "<your tip>" once: it saves the tip and lists '
-                          "their quests. Then add one line on a quest here, if one fits.", True, seen)
+                          "their quests. Then add one line on a quest here, if one fits.", True, now)
 
     def death_event(self, now):
         try:
@@ -123,14 +129,15 @@ class Watcher:
         killer = death and death["killer"]
         how = (f" Killing blow: {killer['attacker']}, {killer['attack']}, {killer['amount']} damage." if killer
                else " The combat log shows no hit before it.")
-        # seen is when the player died, so Rook drops a death that was old when it was read.
-        seen = min(now, death["at"]) if death else now
-        return self.event(f"The player died {game.age(now - seen)}.{how} Say what killed them in one sentence.",
-                          False, seen)
+        at = min(now, death["at"]) if death else now
+        if now - at > BACKLOG:
+            return None
+        return self.event(f"The player died {game.age(now - at)}.{how} Say what killed them in one sentence.",
+                          False, now)
 
     def level_event(self, now):
         """A level-up between two saves of the Rook WoW add-on, which saves at /reload and logout. The first look
-        only notes each level. seen is the time of the newer save."""
+        only notes each level, and so does a save older than BACKLOG. The text gives the newer save's age."""
         path = game.account_file(self.game, "RookWoW")
         mtime = game._mtime(path) if path else None
         if mtime == self.saved:
@@ -143,14 +150,14 @@ class Watcher:
         key, level = data["current"], char["level"]
         old, self.levels[key] = self.levels.get(key), level
         saved = char["saved"] if isinstance(char.get("saved"), (int, float)) else now
-        if not isinstance(old, int) or level <= old:
+        at = min(now, saved)
+        if not isinstance(old, int) or level <= old or now - at > BACKLOG:
             return None
-        seen = min(now, saved)
-        return self.event(f"The game's save {game.age(now - seen)} shows the player at level {level}, up from {old} at "
-                          "the save before. Say one short line about it.", False, seen)
+        return self.event(f"The game's save {game.age(now - at)} shows the player at level {level}, up from {old} at "
+                          "the save before. Say one short line about it.", False, now)
 
     @staticmethod
-    def event(text, shot, seen):
+    def event(text, shot, seen):  # seen: when the helper read the event.
         return {"text": text, "shot": shot, "seen": round(seen)}
 
 

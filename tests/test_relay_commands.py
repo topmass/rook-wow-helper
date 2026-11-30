@@ -130,6 +130,8 @@ class CombatLogName(unittest.TestCase):
         out = self.run_command("wowhelp-setup")[1]
         self.assertIn("WoWChatLog.txt: on, 48 KB, last written 3 hours ago. The game writes it only at logout", out)
         self.assertNotIn("just", out)
+        self.assertEqual([relay_commands.game_mod.age(ago) for ago in (1, 1.4, 2, 89)],
+                         ["1 second ago", "1 second ago", "2 seconds ago", "89 seconds ago"])
 
 
 class ProfessionPlan(unittest.TestCase):
