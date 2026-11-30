@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Rook WoW
+## Notes: Saves your gear, bags, bank, mail, professions, quests, Hearthstone and flight paths for Rook to read. /rw way sets a map pin.
+## Version: 0.1.0
+## SavedVariables: RookWoWDB
+
+RookWoW.lua

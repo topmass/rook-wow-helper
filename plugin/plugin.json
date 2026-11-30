@@ -1,0 +1,19 @@
+{
+  "name": "Rook WoW Helper",
+  "version": "0.1.0",
+  "description": "WoW: Forever helper within the game's terms: reads screenshots, add-on saved data, and the game's own combat and chat logs.",
+  "activation": "opt-in",
+  "skills": ["skills"],
+  "commands": {
+    "module": "relay_commands.py",
+    "names": ["wowhelp-setup", "wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-events"]
+  },
+  "prompt_slots": {
+    "skills": "prompts/skills.md"
+  },
+  "hook_policy": {
+    "relay_commands": ["wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat"]
+  },
+  "hold_command": "wowhelp-combat",
+  "event_command": "wowhelp-events"
+}

@@ -1,0 +1,126 @@
+"""Run the Rook WoW add-on under Lua 5.1 with stand-in game APIs, save RookWoWDB as the game writes it, and read
+it back with the plugin's parser."""
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "plugin"))
+import rwh_lua  # noqa: E402
+
+ADDON = HERE.parent / "plugin/addon/RookWoW/RookWoW.lua"
+STUB = r'''
+local handlers, printed = {}, {}
+function CreateFrame() return { RegisterEvent = function() end,
+    SetScript = function(_, _, fn) handlers.event = fn end } end
+SlashCmdList, NUM_BAG_SLOTS, NUM_BANKBAGSLOTS, BANK_CONTAINER = {}, 4, 1, -1
+function print(text) printed[#printed + 1] = text end
+function time() return 1795700000 end
+function GetTime() return 100 end
+function UnitName() return "Echo Five" end
+function GetRealmName() return "Realm One" end
+function UnitLevel() return 12 end
+function UnitClass() return "Priest" end
+function GetZoneText() return "Elwynn Forest" end
+function GetMoney() return 12345 end
+function GetBindLocation() return "Goldshire" end
+function GetInventoryItemLink(_, slot)
+    if slot == 1 then return "|cff1eff00|Hitem:6070::::|h[Wolfshead Helm]|h|r" end
+end
+function GetDetailedItemLevelInfo() return 20 end
+local skills = { { "Professions", true }, { "Tailoring", false, nil, 76, nil, nil, 150 },
+    { "Weapon Skills", true }, { "Maces", false, nil, 60, nil, nil, 60 } }
+function GetNumSkillLines() return #skills end
+function GetSkillLineInfo(i) return unpack(skills[i]) end
+local bag = { [0] = { { hyperlink = "|cffffffff|Hitem:6948::::|h[Hearthstone]|h|r", stackCount = 1, itemID = 6948 },
+    { hyperlink = "|cffffffff|Hitem:2589::::|h[Linen Cloth]|h|r", stackCount = 12, itemID = 2589 } },
+    [-1] = { { hyperlink = "|cffffffff|Hitem:4306::::|h[Silk Cloth]|h|r", stackCount = 5, itemID = 4306 } } }
+C_Container = { GetContainerNumSlots = function(id) return bag[id] and #bag[id] or 0 end,
+    GetContainerItemInfo = function(id, slot) return bag[id][slot] end,
+    GetContainerItemCooldown = function() return 40, 1800 end }
+C_QuestLog = { GetNumQuestLogEntries = function() return 2 end,
+    GetInfo = function(i) return i == 1 and { isHeader = true, title = "Elwynn Forest" } or
+        { questID = 176, title = "Wanted: \"Hogger\"", level = 11 } end,
+    GetQuestObjectives = function() return { { text = "Huge Gnoll Claw: 0/1" } } end,
+    IsComplete = function() return false end,
+    GetNextWaypoint = function() return 1429, 0.255, 0.75 end }
+local maps = { [1429] = { name = "Elwynn Forest", mapType = 3, parentMapID = 1415 },
+    [1415] = { name = "Eastern Kingdoms", mapType = 2 } }
+C_Map = { GetBestMapForUnit = function() return 1429 end, GetMapInfo = function(id) return maps[id] end,
+    CanSetUserWaypointOnMap = function() return true end, SetUserWaypoint = function() end,
+    ClearUserWaypoint = function() end }
+UiMapPoint = { CreateFromCoordinates = function() return {} end }
+function NumTaxiNodes() return 2 end
+function TaxiNodeGetType(i) return i == 1 and "CURRENT" or "DISTANT" end
+function TaxiNodeName(i) return i == 1 and "Stormwind, Elwynn" or "Far Away" end
+function GetInboxNumItems() return 1 end
+function GetInboxHeaderInfo() return nil, nil, "Sender", "Subject", 500, 0, 3, true end
+function GetInboxItem() return "Linen Cloth", 2589, nil, 4 end
+function GetInboxItemLink(_, a) if a == 1 then return "|Hitem:2589::::|h[Linen Cloth]|h" end end
+ATTACHMENTS_MAX_RECEIVE = 2
+
+dofile(arg[1])
+for _, event in ipairs({ "PLAYER_LOGIN", "BANKFRAME_OPENED", "MAIL_INBOX_UPDATE", "TAXIMAP_OPENED" }) do
+    handlers.event(nil, event)
+end
+SlashCmdList.ROOKWOW("way 40.5 60 the camp")
+handlers.event(nil, "PLAYER_LOGOUT")
+
+-- Write RookWoWDB the way the game writes SavedVariables.
+local function write(value, indent)
+    if type(value) == "table" then
+        local keys = {}
+        for key in pairs(value) do keys[#keys + 1] = key end
+        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+        io.write("{\n")
+        for _, key in ipairs(keys) do
+            io.write(type(key) == "number" and ("[" .. key .. "] = ") or ("[%q] = "):format(key))
+            write(value[key])
+            io.write(",\n")
+        end
+        io.write("}")
+    elseif type(value) == "string" then
+        io.write(("%q"):format(value))
+    else
+        io.write(tostring(value))
+    end
+end
+io.write("\nRookWoWDB = ")
+write(RookWoWDB)
+io.write("\n-- printed: " .. table.concat(printed, " | ") .. "\n")
+'''
+
+
+@unittest.skipUnless(shutil.which("lua5.1") or shutil.which("luajit"), "needs lua5.1 or luajit")
+class AddOn(unittest.TestCase):
+    def test_saves_what_the_plugin_reads(self):
+        lua = shutil.which("lua5.1") or shutil.which("luajit")
+        done = subprocess.run([lua, "-", str(ADDON)], input=STUB, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Rook WoW: pin at 40.5, 60.0 (the camp).", done.stdout)
+        db = rwh_lua.loads(done.stdout)["RookWoWDB"]
+        self.assertEqual(db["current"], "Echo Five-Realm One")
+        char = db["chars"]["Echo Five-Realm One"]
+        self.assertEqual(char["gear"][1], {"slot": "Head", "id": 6070, "name": "Wolfshead Helm", "ilvl": 20})
+        self.assertEqual(char["bags"][2], {"id": 2589, "name": "Linen Cloth", "count": 12})
+        self.assertEqual(char["bank"]["items"][1]["name"], "Silk Cloth")
+        self.assertEqual(char["mail"]["gold"], 500)
+        self.assertEqual(char["mail"]["items"][1], {"id": 2589, "name": "Linen Cloth", "count": 4})
+        self.assertEqual(rwh_lua.as_list(char["professions"]), [{"name": "Tailoring", "rank": 76, "cap": 150}])
+        self.assertEqual(char["hearth"], {"place": "Goldshire", "inBags": True, "ready": 1795700000 + 40 + 1800 - 100})
+        self.assertEqual(char["flights"]["Eastern Kingdoms"], {1: "Stormwind, Elwynn"})
+        self.assertEqual(char["quests"][1]["title"], 'Wanted: "Hogger"')
+        self.assertEqual(char["quests"][1]["way"], {"map": 1429, "x": 25.5, "y": 75})
+        self.assertEqual(char["pins"][1], {"map": 1429, "x": 40.5, "y": 60, "label": "the camp"})
+        # A client with GetProfessions: no English heading is needed, and an unlearned slot is skipped.
+        modern = ('function GetProfessions() return nil, 7 end\n'
+                  'function GetProfessionInfo(i) if i == 7 then return "Schneiderei", nil, 80, 150 end end\n')
+        done = subprocess.run([lua, "-", str(ADDON)], input=modern + STUB, capture_output=True, text=True, timeout=30)
+        char = rwh_lua.loads(done.stdout)["RookWoWDB"]["chars"]["Echo Five-Realm One"]
+        self.assertEqual(rwh_lua.as_list(char["professions"]), [{"name": "Schneiderei", "rank": 80, "cap": 150}])
+
+
+if __name__ == "__main__":
+    unittest.main()

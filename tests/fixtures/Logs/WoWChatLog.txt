@@ -1,0 +1,27 @@
+11/26 13:00:00.000  [1. General - Elwynn Forest] [Bravo Two]: anyone selling linen? You receive loot: [Fake Item]
+11/26 13:00:01.000  [2. Trade - City] Bravo Two: WTS |cff1eff00|Hitem:1234::::|h[Sword of Spam]|h|r
+11/26 13:00:02.000  Bravo Two whispers: You receive loot: [Gold Bar]x5.
+11/26 13:00:03.000  To Bravo Two: meet me at the bank
+11/26 13:00:04.000  Bravo Two says: Your skill in Mining has increased to 300.
+11/26 13:00:05.000  Bravo Two yells: Reputation with Stormwind increased by 500.
+11/26 13:00:06.000  [Party] Bravo Two: You loot 50 Gold.
+11/26 13:00:07.000  [Guild] [Bravo Two]: Hogger completed.
+11/26 13:00:08.000  [7. BrandNewChannel] Bravo Two: You gain 100 experience.
+11/26 13:00:08.500  [LocalDefense - Elwynn Forest] Goldshire is under attack!
+11/26 13:00:09.000  Bravo Two completed.
+11/26 13:00:10.000  [Raid] Bravo Two: Hogger dies, you gain 5 experience.
+11/26 13:00:11.000  |Hchannel:WHISPER|h[Bravo Two]|h whispers: Received 99 Gold.
+11/26 13:01:00.000  You receive loot: |cffffffff|Hitem:2589::::::::12:::::::|h[Linen Cloth]|h|rx3.
+11/26 13:01:00.500  You receive loot: |cffffffff|Hitem:4306::::::::12:::::::|h[Silk Cloth]|h|r.
+11/26 13:01:01.000  You loot 2 Silver, 15 Copper
+11/26 13:01:02.000  Defias Thug dies, you gain 120 experience. (+60 exp Rested bonus)
+11/26 13:02:00.000  Your skill in Tailoring has increased to 76.
+11/26 13:03:00.000  The Defias Brotherhood completed.
+11/26 13:03:00.100  Experience gained: 450.
+11/26 13:03:00.200  Received 35 Silver.
+11/26 13:03:00.300  Reputation with Stormwind increased by 250.
+11/26 13:04:00.000  You receive loot: [Coarse Thread].
+11/26 13:05:00.000  Bravo Two Hogger completed.
+11/26 13:05:00.500  Defias Thug dies, you gain 120 experience.
+11/26 13:06:00.000  Received 5 Copper.
+11/26 13:06:00.500  Bravo Two Hogger completed.

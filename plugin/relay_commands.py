@@ -1,0 +1,307 @@
+"""Rook WoW Helper's relay.py commands. Each prints plain lines short enough to speak from, in one call."""
+from datetime import datetime, timedelta
+import importlib.util
+from pathlib import Path
+import re
+import sys
+import time
+
+HELP = """relay.py wowhelp-setup [get NAME [ZIP]]  Say which WoW add-ons Rook reads are installed, and what each
+                    missing one would add. get installs one, after the player said yes.
+relay.py wowhelp-death      The player's last death from the combat log: the killing blow and the hits before.
+relay.py wowhelp-loot [MINUTES]  Loot, money, XP, reputation, skill-ups and quests from the chat log, with prices
+                    from TradeSkillMaster's public price file first and Auctionator after.
+relay.py wowhelp-quest [--tip ZONE TIP]  The quest log, the latest Questie entries, and the saved map pins.
+                    --tip first saves a zone tip Rook gave, so it never repeats.
+relay.py wowhelp-data PART  gear, bags, bank, mail, professions, hearth, flights, items, find WORDS, or peek ADDON [KEY...].
+relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
+relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, level-up or death."""
+
+HERE = Path(__file__).resolve().parent
+
+
+def _load(name):
+    """A sibling module by its exact path, so no folder on sys.path can shadow it."""
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+lua, logs, game_mod, events_mod = _load("rwh_lua"), _load("rwh_logs"), _load("rwh_game"), _load("rwh_events")
+NO_GAME = ("I could not find WoW: Forever on this computer. Set ROOK_WOW_DIR to its _forever_ folder, "
+           "the one that holds Interface and WTF.")
+
+
+def _game():
+    game = game_mod.find_game()
+    if not game:
+        sys.exit(NO_GAME)
+    return game
+
+
+def _saved_note(ago):
+    return f"The game last saved this {game_mod.age(ago)}. It saves at logout and at /reload."
+
+
+def setup(argv):
+    game = _game()
+    if argv[:1] == ["get"] and len(argv) in (2, 3):
+        key = argv[1].lower()
+        if key not in game_mod.ADDONS:
+            sys.exit(f"I do not know {argv[1]}. I know {', '.join(game_mod.ADDONS)}.")
+        try:
+            print(game_mod.install(game, key, argv[2] if len(argv) == 3 else None))
+        except (OSError, ValueError) as error:
+            sys.exit(f"I could not install {game_mod.ADDONS[key]['label']}: {error}.")
+        return
+    if argv:
+        sys.exit("Usage: relay.py wowhelp-setup [get NAME [ZIP]]")
+    found = game_mod.scan(game)
+    have = [spec["label"] for key, spec in game_mod.ADDONS.items() if found[key]]
+    print(f"WoW: Forever is at {game}.")
+    print("Wired in: " + (", ".join(have) if have else "none of the add-ons I read") + ".")
+    for key, spec in game_mod.ADDONS.items():
+        if not found[key]:
+            how = ("I can install it from this plugin" if spec.get("bundled") else
+                   f"I can fetch it from its GitHub release" if spec.get("github") else f"download page {spec['page']}")
+            print(f"Missing: {spec['label']} ({key}), for {spec['gives']}. {how}.")
+    logs_dir = game / "Logs"
+    for name, command in (("WoWCombatLog.txt", "/combatlog"), ("WoWChatLog.txt", "/chatlog")):
+        state = "on" if (logs_dir / name).is_file() else f"off: type {command} in the game to turn it on"
+        print(f"{name}: {state}.")
+    try:
+        found = re.search(r'(?m)^SET textLocale "(\w+)"', (game / "WTF/Config.wtf").read_text(errors="replace"))
+    except OSError:
+        found = None
+    if found and not found.group(1).startswith("en"):
+        print(f"Game language: {found.group(1)}. The chat log reader knows only the English client's lines, so it "
+              "misses loot, money, XP and quests. Deaths from the combat log still work.")
+
+
+def death(argv):
+    path = _game() / "Logs/WoWCombatLog.txt"
+    if not path.is_file():
+        sys.exit("The combat log is off. Type /combatlog in the game, and it records from then on.")
+    found = logs.last_death(path)
+    if not found:
+        return print("The combat log holds no death of yours.")
+    print(f"{found['player']} died at {found['when']:%H:%M:%S}.")
+    if killer := found["killer"]:
+        over = f", {killer['overkill']} past zero" if killer["overkill"] else ""
+        print(f"Killing blow: {killer['attacker']}, {killer['attack']}, {killer['amount']} damage{over}.")
+    hits = found["hits"]
+    if not hits:
+        return print(f"No damage to you shows in the {logs.DEATH_WINDOW} s before.")
+    print(f"Damage in the {logs.DEATH_WINDOW} s before: {sum(hit['amount'] for hit in hits)}, from "
+          + ", ".join(sorted({hit['attacker'] for hit in hits})) + ".")
+    for hit in hits[-8:]:
+        health = f", you at {hit['health']}%" if hit["health"] is not None else ""
+        print(f"-{hit['before']} s: {hit['attacker']}, {hit['attack']}, {hit['amount']}{health}")
+
+
+def loot(argv):
+    minutes = int(argv[0]) if argv and argv[0].isdigit() else 30
+    game = _game()
+    path = game / "Logs/WoWChatLog.txt"
+    if not path.is_file():
+        sys.exit("The chat log is off. Type /chatlog in the game, and it records from then on.")
+    events = logs.chat_events(path, since=datetime.now() - timedelta(minutes=minutes))
+    if not events:
+        return print(f"Nothing looted or earned in the last {minutes} minutes of the chat log.")
+    items = {}
+    for event in events:
+        if event["kind"] == "loot":
+            row = items.setdefault(event["name"], {"id": event["id"], "count": 0})
+            row["count"] += event["count"]
+    total = lambda kind, field: sum(event[field] for event in events if event["kind"] == kind)
+    print(f"In the last {minutes} minutes:")
+    if items:
+        ids = [row["id"] for row in items.values() if row["id"]]
+        prices, vendor, ago, houses = game_mod.auction_prices(game, ids) if ids else ({}, {}, None, [])
+        tsm, updated, why = game_mod.tsm_prices(game, houses) if ids else ({}, None, None)
+        for name, row in items.items():
+            line = f"{row['count']} x {name}"
+            if row["id"] in tsm:  # TradeSkillMaster first, Auctionator only when TSM has no price.
+                market, low = tsm[row["id"]]
+                listed = f"lowest buyout {game_mod.money(low)} each" if low else "none listed now"
+                line += f"; TradeSkillMaster market value {game_mod.money(market)} each, {listed}"
+            elif row["id"] and prices.get(row["id"]):
+                line += "; Auctionator " + "; ".join(f"{house} {game_mod.money(copper)} each (scan {seen})"
+                                                     for house, copper, seen in prices[row["id"]])
+            if row["id"] and vendor.get(row["id"]):
+                line += f"; vendor {game_mod.money(vendor[row['id']])} each"
+            if not row["id"]:
+                line += "; no item ID in the log, so no price"
+            elif row["id"] not in tsm and not prices.get(row["id"]) and not vendor.get(row["id"]):
+                line += "; neither TradeSkillMaster nor Auctionator has a price"
+            print(line)
+        if any(row["id"] in tsm for row in items.values()):
+            print(f"Pricing data from TradeSkillMaster, updated {game_mod.age(time.time() - updated)}.")
+        if why:
+            print(f"TradeSkillMaster: {why}" + (", so its prices are from the copy on disk." if tsm else
+                                                ", so prices are from Auctionator."))
+        if ago is not None:
+            print("Auctionator and vendor prices are from Auctionator's last scan. " + _saved_note(ago))
+    if copper := total("money", "copper"):
+        print(f"Money looted: {game_mod.money(copper)}.")
+    if xp := total("xp", "xp"):
+        print(f"Experience: {xp}.")
+    for event in events:
+        if event["kind"] == "skill":
+            print(f"Skill-up: {event['skill']} {event['rank']}.")
+        elif event["kind"] == "reputation":
+            print(f"Reputation: {event['faction']} +{event['amount']}.")
+        elif event["kind"] == "quest":
+            print(f"Quest done: {event['quest']}.")
+
+
+def _rook_char(game):
+    data, ago = game_mod.rookwow(game)
+    if not data:
+        return None, None
+    chars = data.get("chars") or {}
+    return chars.get(data.get("current")), ago
+
+
+def quest(argv):
+    if argv and (argv[0] != "--tip" or len(argv) != 3):
+        sys.exit('Usage: relay.py wowhelp-quest [--tip ZONE TIP]')
+    game = _game()
+    name = game_mod.current_character(game)
+    if argv:
+        events_mod.save_tip(name or "", argv[1], argv[2])
+    char, ago = _rook_char(game)
+    if char:
+        quests = lua.as_list(char.get("quests"))
+        print(f"Quest log ({len(quests)}):")
+        for entry in quests:
+            goals = "; ".join(str(goal) for goal in lua.as_list(entry.get("goals")))
+            way = entry.get("way")
+            where = (f", next stop map {way.get('map')} at {way.get('x')}, {way.get('y')}"
+                     if isinstance(way, dict) else "")
+            done = ", ready to turn in" if entry.get("done") else ""
+            print(f"- {entry.get('title')} (level {entry.get('level')}){': ' + goals if goals else ''}{done}{where}")
+        for pin in lua.as_list(char.get("pins")):
+            print(f"Rook WoW pin: {pin.get('label') or 'pin'} at {pin.get('x')}, {pin.get('y')} on map {pin.get('map')}.")
+        print("Quest log: " + _saved_note(ago))
+    elif name:
+        journey, done, qago = game_mod.questie_journey(game, name)
+        if journey:
+            print(f"Questie, {name}: {done} quests completed. Latest:")
+            for entry in journey:
+                when = datetime.fromtimestamp(entry.get("Timestamp", 0)).strftime("%b %-d %H:%M")
+                what = (f"level {entry.get('NewLevel')}" if entry.get("Event") == "Level"
+                        else f"quest {entry.get('Quest')} {str(entry.get('SubType', '')).lower()}")
+                print(f"- {when}: {what}")
+            print("Questie: " + _saved_note(qago))
+    if name:
+        for map_id, x, y, title in game_mod.tomtom_waypoints(game, name):
+            print(f"TomTom pin: {title or 'waypoint'} ({x}, {y}, map {map_id}).")
+    if not char:
+        print("The Rook WoW add-on would add the quest log with objectives. wowhelp-setup get rookwow installs it.")
+
+
+def _lines(entries, empty):
+    rows = [f"{entry.get('count', 1)} x {entry.get('name')} [{entry.get('id')}]" if isinstance(entry, dict)
+            else str(entry) for entry in lua.as_list(entries)]
+    return rows or [empty]
+
+
+def data(argv):
+    game = _game()
+    part = argv[0] if argv else ""
+    if part == "peek" and len(argv) >= 2:
+        found = game_mod.peek(game, argv[1], argv[2:])
+        return print(found if found is not None else f"No saved data for {argv[1]} at that path.")
+    if part == "items":
+        inventory, ago = game_mod.tsm_inventory(game)
+        if not inventory:
+            sys.exit("TradeSkillMaster has no saved item counts.")
+        for who, parts in inventory.items():
+            for kind in ("bags", "bank", "mail"):
+                if parts.get(kind):
+                    print(f"{who} {kind}: " + ", ".join(f"{count} x item {item}" for item, count in parts[kind].items()))
+            if "money" in parts:
+                print(f"{who} gold: {game_mod.money(parts['money'])}")
+        return print("TradeSkillMaster: " + _saved_note(ago))
+    char, ago = _rook_char(game)
+    if not char:
+        sys.exit("The Rook WoW add-on has no saved data yet. wowhelp-setup get rookwow installs it; "
+                 "then /reload once in the game.")
+    note = _saved_note(ago)
+    if part == "gear":
+        for row in lua.as_list(char.get("gear")):
+            print(f"{row.get('slot')}: {row.get('name')} [{row.get('id')}], item level {row.get('ilvl')}")
+    elif part in ("bags", "bank", "mail"):
+        block = {"items": char.get("bags")} if part == "bags" else char.get(part) or {}
+        if block.get("seen"):
+            note = f"Seen at the last {part} visit, {game_mod.age(time.time() - block['seen'])}."
+        if block.get("gold"):
+            print(f"Gold attached: {game_mod.money(block['gold'])}")
+        print("\n".join(_lines(block.get("items"), f"No {part} saved.")))
+    elif part == "professions":
+        for row in lua.as_list(char.get("professions")):
+            print(f"{row.get('name')}: {row.get('rank')} of {row.get('cap')}")
+    elif part == "hearth":
+        hearth = char.get("hearth") or {}
+        ready = hearth.get("ready")
+        when = ("ready" if not ready or ready <= time.time() else f"ready in {round((ready - time.time()) / 60)} min")
+        print(f"Hearthstone: {hearth.get('place', 'unknown')}, {when if hearth.get('inBags') else 'not in bags'}.")
+    elif part == "flights":
+        for continent, names in (char.get("flights") or {}).items():
+            print(f"{continent}: " + ", ".join(map(str, lua.as_list(names))))
+    elif part == "find" and len(argv) > 1:
+        words = " ".join(argv[1:]).lower()
+        rows = []
+        data_all, _ = game_mod.rookwow(game)
+        for who, record in ((data_all or {}).get("chars") or {}).items():
+            for where in ("bags", "bank", "mail"):
+                block = record.get(where) if where == "bags" else (record.get(where) or {}).get("items")
+                for entry in lua.as_list(block):
+                    if isinstance(entry, dict) and words in str(entry.get("name", "")).lower():
+                        rows.append(f"{who} {where}: {entry.get('count', 1)} x {entry.get('name')}")
+        print("\n".join(rows) or f"No saved item matches {words}.")
+    else:
+        sys.exit("Usage: relay.py wowhelp-data gear|bags|bank|mail|professions|hearth|flights|items|find WORDS|peek ADDON [KEY...]")
+    print(note)
+
+
+def combat(argv):
+    game = game_mod.find_game()
+    if game and logs.in_combat(game / "Logs/WoWCombatLog.txt"):
+        return print("In combat.")
+    print("Not in combat.")
+    sys.exit(1)
+
+
+def events(argv):
+    game = game_mod.find_game()
+
+    def who():
+        try:
+            return game_mod.current_character(game) or ""
+        except (OSError, lua.LuaError):
+            return ""
+    events_mod.run(game / "Logs" if game else None, who)
+
+
+def _plain(command):
+    """The command, with a missing, locked or broken file ending in one plain sentence instead of a traceback."""
+    def run(argv):
+        try:
+            return command(argv)
+        except OSError as error:
+            name = Path(error.filename).name if error.filename else "a game file"
+            sys.exit(f"I could not read {name}: {(error.strerror or str(error)).lower()}.")
+        except lua.LuaError as error:
+            sys.exit(f"I could not read that add-on's saved data: {error}.")
+    return run
+
+
+COMMANDS = {name: _plain(command) for name, command in (
+    ("wowhelp-setup", setup), ("wowhelp-death", death), ("wowhelp-loot", loot), ("wowhelp-quest", quest),
+    ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events))}
