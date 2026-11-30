@@ -179,11 +179,12 @@ def profession_plans(game, name, realm=None):
     profession opened last first. Reads only what the add-on saved: its route data stays in the add-on."""
     values, ago = read(game, "ProfPlanner", ["ProfPlannerDB"])
     table = lambda value: value if isinstance(value, dict) else {}  # A damaged part reads as empty.
-    whole = lambda value: value if isinstance(value, int) else None
+    whole = lambda value: value if isinstance(value, int) and not isinstance(value, bool) else None
+    text = lambda value: value if isinstance(value, str) and value.strip() else None
     db = table(values.get("ProfPlannerDB"))
     # The add-on keys a character as Name-Realm; a name has no dash, so the first one splits them.
     keys = sorted((key for key in table(db.get("needs")) if name and str(key).split("-", 1)[0].lower() == name.lower()),
-                  key=lambda key: str(key) != f"{name}-{realm}")
+                  key=lambda key: not (realm and str(key).lower() == f"{name}-{realm}".lower()))
     if not keys:
         return [], ago
     key, names = keys[0], table(db.get("itemNames"))
@@ -196,19 +197,20 @@ def profession_plans(game, name, realm=None):
         frozen, kept = table(table(saved.get("frozen")).get(key)), table(table(saved.get("keptStep")).get(key))
         skill = whole(need.get("skill")) or 0
         if frozen:  # A frozen route keeps its recipes, so its next steps are the plan.
-            steps = [(row.get("recipe"), whole(row.get("from")), row["to"])
-                     for row in map(table, rwh_lua.as_list(frozen.get("segments"))) if (whole(row.get("to")) or 0) > skill]
-        elif kept.get("recipe"):
+            steps = [(row["recipe"], whole(row.get("from")), row["to"])
+                     for row in map(table, rwh_lua.as_list(frozen.get("segments")))
+                     if text(row.get("recipe")) and (whole(row.get("to")) or 0) > skill]
+        elif text(kept.get("recipe")):
             steps = [(kept["recipe"], whole(kept.get("from")), whole(kept.get("to")))]
         else:
-            steps = [(need["step"], None, None)] if isinstance(need.get("step"), str) else []
+            steps = [(need["step"], None, None)] if text(need.get("step")) else []
         buy, craft = [], []
         for item, row in table(need.get("items")).items():
-            row, label = table(row), names.get(item) if isinstance(names.get(item), str) else f"item {item}"
-            if whole(row.get("craft")):
+            row, label = table(row), text(names.get(item)) or f"item {item}"
+            if (whole(row.get("craft")) or 0) > 0:
                 craft.append((label, row["craft"]))
             elif (whole(row.get("buy")) or 0) > 0:
-                buy.append((label, row["buy"], whole(row.get("need")) or row["buy"]))
+                buy.append((label, row["buy"], max(whole(row.get("need")) or 0, row["buy"])))
         plans.append({"profession": profession, "skill": skill, "target": need["target"], "steps": steps,
                       "buy": sorted(buy, key=lambda row: -row[1]), "craft": craft})
     plans.sort(key=lambda plan: plan["profession"] != db.get("lastProfession"))

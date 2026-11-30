@@ -127,6 +127,39 @@ class Game(unittest.TestCase):
                          [("Tailoring", [("Other Character Wrap", None, None)])])
         self.assertEqual(rwh_game.profession_plans(self.game, "Nobody")[0], [])
 
+    def test_profession_plans_from_a_damaged_file(self):
+        (self.game / "WTF/Account/ACCOUNT1/SavedVariables/ProfPlanner.lua").write_text("""ProfPlannerDB = {
+["itemNames"] = { [900001] = "", [900002] = "  ", [900004] = {} },
+["needs"] = {
+["Echo Five-Other"] = { ["Cooking"] = { ["skill"] = 1, ["target"] = 75, ["step"] = "Wrong Realm Stew" } },
+["echo five-PVP"] = {
+["Tailoring"] = { ["skill"] = true, ["target"] = 150, ["step"] = "Fallback Step", ["items"] = {
+[900001] = { ["need"] = 3, ["buy"] = 5 },
+[900002] = { ["need"] = true, ["buy"] = 2 },
+[900003] = { ["craft"] = -4, ["buy"] = 0 },
+[900004] = { ["craft"] = true, ["buy"] = 1 },
+[900005] = { ["need"] = 6, ["buy"] = false },
+} },
+["Alchemy"] = { ["skill"] = 5, ["target"] = 75, ["step"] = "" },
+["Cooking"] = { ["skill"] = 10, ["target"] = true },
+},
+},
+["professions"] = {
+["Tailoring"] = { ["frozen"] = { ["echo five-PVP"] = { ["to"] = 40, ["segments"] = {
+{ ["from"] = 1, ["to"] = 20 },
+{ ["recipe"] = {}, ["from"] = 20, ["to"] = 30 },
+{ ["recipe"] = "Real Step", ["from"] = true, ["to"] = 40 },
+} } } },
+["Alchemy"] = { ["keptStep"] = { ["echo five-PVP"] = { ["recipe"] = 7, ["from"] = 1, ["to"] = 10 } } },
+},
+}
+""")
+        plans, _ = rwh_game.profession_plans(self.game, "Echo Five", "PvP")
+        self.assertEqual(plans, [
+            {"profession": "Tailoring", "skill": 0, "target": 150, "steps": [("Real Step", None, 40)],
+             "buy": [("item 900001", 5, 5), ("item 900002", 2, 2), ("item 900004", 1, 1)], "craft": []},
+            {"profession": "Alchemy", "skill": 5, "target": 75, "steps": [], "buy": [], "craft": []}])
+
     def test_install_from_a_zip(self):
         addons = self.game / "Interface/AddOns"
         (addons / "TomTom/old.lua").write_text("old")
