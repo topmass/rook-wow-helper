@@ -51,6 +51,9 @@ class CombatLog(unittest.TestCase):
             old = time.time() - 60
             os.utime(log, (old, old))  # The game has written nothing for a minute.
             self.assertFalse(rwh_logs.in_combat(log))
+            # The fight ended two minutes before a zone change: the fresh mtime is the zone line's, not the fight's.
+            log.write_text("\n".join(lines[:6] + ['11/26 13:02:00.000  ZONE_CHANGE,1429,"Elwynn Forest",0']) + "\n")
+            self.assertFalse(rwh_logs.in_combat(log))
         self.assertFalse(rwh_logs.in_combat(Path("/nonexistent/WoWCombatLog.txt")))
 
 
@@ -141,6 +144,16 @@ class Version22(unittest.TestCase):
             os.utime(self.log, (newest.timestamp() + lag,) * 2)  # UTC with a write lag, local, a copy, UTC+5:30.
             self.assertEqual(rwh_logs.clock_offset(self.log, newest), offset, lag)
             self.assertEqual(rwh_logs.last_death(self.log)["at"], newest.timestamp() + offset, lag)
+
+    def test_clock_offset_after_later_lines(self):
+        # The player dies, then zones or turns the log on again half an hour later with no fight. Those lines have
+        # no combat row, but the mtime matches them, so they set the offset.
+        death = datetime(2026, 11, 30, 17, 38, 55, 500000)
+        for later in ('11/30/2026 18:10:00.0000  ZONE_CHANGE,1429,"Elwynn Forest",0', HEAD22.replace("17:30", "18:10")):
+            self.death(HEAD22, *v22(), later)
+            written = datetime(2026, 11, 30, 18, 10, 1).timestamp() - 7 * 3600
+            os.utime(self.log, (written, written))
+            self.assertEqual(rwh_logs.last_death(self.log)["at"], death.timestamp() - 7 * 3600, later)
 
 
 class Newest(unittest.TestCase):

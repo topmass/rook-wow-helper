@@ -162,9 +162,10 @@ def last_death(path):
         lines, whole = tail(path, size)
         # ponytail: a header before the tail's start comes from the file's first line, so a legacy log that a newer
         # client appended to reads as the older version until its new header is in the tail.
-        version, rows = _head_version(path), []
+        version, rows, latest = _head_version(path), [], None
         for line in lines:
             found = stamp(line)
+            latest = found[0] if found else latest  # Any stamped line, such as ZONE_CHANGE, which _row drops.
             if found and (header := _VERSION.match(found[1])):
                 version = int(header[1])
             elif row := _row(line):
@@ -182,7 +183,7 @@ def last_death(path):
                     hits.append({"before": round(gap, 1), "attacker": attacker, "attack": attack, "amount": amount,
                                  "overkill": overkill, "health": health})
             killer = next((hit for hit in reversed(hits) if hit["overkill"]), hits[-1] if hits else None)
-            real = death["when"].timestamp() + clock_offset(path, rows[-1]["when"])
+            real = death["when"].timestamp() + clock_offset(path, latest)
             return {"when": death["when"], "at": real, "player": death["dst"], "killer": killer, "hits": hits}
         if whole:
             return None
@@ -197,12 +198,13 @@ def in_combat(path, now=None):
         now = now if now is not None else datetime.now().timestamp()
         if now - os.stat(path).st_mtime > COMBAT_QUIET:
             return False
-        rows = [row for row in map(_row, tail(path, 64 * 1024)[0]) if row]
+        lines = tail(path, 64 * 1024)[0]
     except OSError:
         return False
+    rows = [row for row in map(_row, lines) if row]
     if not rows:
         return False
-    newest = rows[-1]["when"]
+    newest = next(found[0] for line in reversed(lines) if (found := stamp(line)))  # Of any line, as in last_death.
     for row in reversed(rows):
         if (newest - row["when"]).total_seconds() > COMBAT_QUIET:
             return False
