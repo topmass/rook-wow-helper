@@ -62,7 +62,7 @@ class Watcher:
     """The two logs, read from their ends. who() names the character played now."""
 
     def __init__(self, logs_dir, who):
-        self.chat, self.combat = logs.Follow(logs_dir / "WoWChatLog.txt"), logs.Follow(logs_dir / "WoWCombatLog.txt")
+        self.chat, self.combat = logs.Follow(logs_dir, "WoWChatLog"), logs.Follow(logs_dir, "WoWCombatLog")
         self.who, self.zone, self.level, self.left = who, None, None, {}  # left: zone -> when the player left it.
 
     def poll(self, now=None):

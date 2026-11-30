@@ -12,7 +12,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "plugin"))
-from test_rwh_game import StandIn, local_only, tsm_game  # noqa: E402
+from test_rwh_game import StandIn, local_only, make_game, tsm_game  # noqa: E402
 import relay_commands  # noqa: E402
 
 CREDIT = "Pricing data from TradeSkillMaster, updated "
@@ -68,6 +68,42 @@ class Loot(unittest.TestCase):
             self.assertIn("TradeSkillMaster: the check failed (", out)
             self.assertNotIn(CREDIT, out)
             self.assertFalse((self.scratch / "cache/rook-wow-helper/tsm-us-pvp-horde.csv").exists())
+
+
+class CombatLogName(unittest.TestCase):
+    """wowhelp-death and wowhelp-combat read the newest combat log, whatever its name; the log is off only when
+    there is none."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp(prefix="rwh-names-"))
+        self.logs = make_game(self.scratch) / "Logs"
+        self.env = mock.patch.dict(os.environ, {"ROOK_WOW_DIR": str(self.logs.parent)})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        shutil.rmtree(self.scratch)
+
+    def run_command(self, name):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                relay_commands.COMMANDS[name]([])
+            except SystemExit as stop:
+                return stop.code, out.getvalue()
+        return 0, out.getvalue()
+
+    def test_timestamped_only_then_none(self):
+        (self.logs / "WoWCombatLog.txt").rename(self.logs / "WoWCombatLog-113026_173202.txt")
+        code, out = self.run_command("wowhelp-death")
+        self.assertEqual(code, 0)
+        self.assertIn("Killing blow: Defias Thug, melee, 140 damage, 37 past zero.", out)
+        self.assertIn("WoWCombatLog-113026_173202.txt: on.", self.run_command("wowhelp-setup")[1])
+        (self.logs / "WoWCombatLog-113026_173202.txt").unlink()
+        self.assertEqual(self.run_command("wowhelp-death"),
+                         ("The combat log is off. Type /combatlog in the game, and it records from then on.", ""))
+        self.assertIn("WoWCombatLog.txt: off: type /combatlog", self.run_command("wowhelp-setup")[1])
+        self.assertEqual(self.run_command("wowhelp-combat"), (1, "Not in combat.\n"))
 
 
 if __name__ == "__main__":

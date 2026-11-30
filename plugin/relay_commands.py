@@ -70,9 +70,10 @@ def setup(argv):
                    f"I can fetch it from its GitHub release" if spec.get("github") else f"download page {spec['page']}")
             print(f"Missing: {spec['label']} ({key}), for {spec['gives']}. {how}.")
     logs_dir = game / "Logs"
-    for name, command in (("WoWCombatLog.txt", "/combatlog"), ("WoWChatLog.txt", "/chatlog")):
-        state = "on" if (logs_dir / name).is_file() else f"off: type {command} in the game to turn it on"
-        print(f"{name}: {state}.")
+    for stem, command in (("WoWCombatLog", "/combatlog"), ("WoWChatLog", "/chatlog")):
+        path = logs.newest(logs_dir, stem)
+        state = "on" if path else f"off: type {command} in the game to turn it on"
+        print(f"{path.name if path else stem + '.txt'}: {state}.")
     try:
         found = re.search(r'(?m)^SET textLocale "(\w+)"', (game / "WTF/Config.wtf").read_text(errors="replace"))
     except OSError:
@@ -83,8 +84,8 @@ def setup(argv):
 
 
 def death(argv):
-    path = _game() / "Logs/WoWCombatLog.txt"
-    if not path.is_file():
+    path = logs.newest(_game() / "Logs", "WoWCombatLog")
+    if not path:
         sys.exit("The combat log is off. Type /combatlog in the game, and it records from then on.")
     found = logs.last_death(path)
     if not found:
@@ -106,8 +107,8 @@ def death(argv):
 def loot(argv):
     minutes = int(argv[0]) if argv and argv[0].isdigit() else 30
     game = _game()
-    path = game / "Logs/WoWChatLog.txt"
-    if not path.is_file():
+    path = logs.newest(game / "Logs", "WoWChatLog")
+    if not path:
         sys.exit("The chat log is off. Type /chatlog in the game, and it records from then on.")
     events = logs.chat_events(path, since=datetime.now() - timedelta(minutes=minutes))
     if not events:
@@ -272,7 +273,7 @@ def data(argv):
 
 def combat(argv):
     game = game_mod.find_game()
-    if game and logs.in_combat(game / "Logs/WoWCombatLog.txt"):
+    if game and (path := logs.newest(game / "Logs", "WoWCombatLog")) and logs.in_combat(path):
         return print("In combat.")
     print("Not in combat.")
     sys.exit(1)

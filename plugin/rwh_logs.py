@@ -1,4 +1,5 @@
-"""Read the end of the two logs the game writes itself: Logs/WoWCombatLog.txt and Logs/WoWChatLog.txt.
+"""Read the end of the two logs the game writes itself, the combat log and the chat log in Logs. The game names
+each one WoWCombatLog.txt or with a timestamp, such as WoWCombatLog-113026_173202.txt; newest() picks the current one.
 
 The game writes them only after the player types /combatlog or /chatlog. Each read seeks to the end and reads a
 bounded tail, so a log of any size costs the same.
@@ -11,6 +12,7 @@ import csv
 from datetime import datetime
 import os
 import re
+import stat
 
 TAIL_STEPS = (256 * 1024, 2 * 1024 * 1024, 8 * 1024 * 1024)  # Bytes read from the end, widened only when needed.
 MINE, PLAYER = 0x1, 0x400  # Combat log unit flags: affiliation mine, type player.
@@ -29,6 +31,19 @@ def tail(path, size):
     if start:
         data = data.partition(b"\n")[2]
     return data.decode("utf-8", "replace").splitlines(), start == 0
+
+
+def newest(logs_dir, stem):
+    """The newest by mtime of stem.txt and the timestamped stem-*.txt in logs_dir, or None when there is none."""
+    found = []
+    for path in (logs_dir / f"{stem}.txt", *logs_dir.glob(f"{stem}-*.txt")):
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            found.append((info.st_mtime, path.name, path))
+    return max(found)[2] if found else None
 
 
 def stamp(line, year=None):
@@ -275,16 +290,20 @@ def my_death(line):
 
 
 class Follow:
-    """The new complete lines of a log, from its end at the first look. A missing log waits. A log that comes
-    back, or is new or shorter, such as after the player deleted it, is read from its start."""
+    """The new complete lines of the newest stem log in logs_dir, from its end at the first look. A missing log
+    waits. A log that comes back, or is new or shorter, such as after the player deleted it or the game started a
+    new timestamped one, is read from its start. path is the log read last."""
 
-    def __init__(self, path):
-        self.path, self.key, self.offset, self.rest = path, None, None, b""
+    def __init__(self, logs_dir, stem):
+        self.logs_dir, self.stem, self.path, self.key, self.offset, self.rest = logs_dir, stem, None, None, None, b""
 
     def lines(self):
+        self.path = newest(self.logs_dir, self.stem)
         try:
-            info = os.stat(self.path)
+            info = os.stat(self.path) if self.path else None
         except OSError:
+            info = None
+        if info is None:
             self.key, self.offset, self.rest = None, 0, b""
             return []
         key = (info.st_dev, info.st_ino)

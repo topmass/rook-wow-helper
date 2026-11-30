@@ -119,6 +119,26 @@ class Events(unittest.TestCase):
         self.assertEqual([event["text"].split(".")[0] for event in self.watcher.poll()],
                          ["The player just entered Tanaris"])
 
+    def test_a_new_timestamped_combat_log(self):
+        # The game starts a new timestamped log mid-session: the tailer moves to it and reads it from its start, so
+        # its first line, a death, is seen. The old log, with its own old death, is never read again.
+        new = self.logs / "WoWCombatLog-113026_173202.txt"
+        append(new, *(LOGS / "WoWCombatLog.txt").read_text().splitlines()[-6:])
+        os.utime(self.combat, (time.time() - 60,) * 2)
+        self.assertEqual([event["text"] for event in self.watcher.poll(now=1000)], [
+            "The player just died. Killing blow: Defias Thug, melee, 140 damage. Say what killed them in one sentence."])
+        self.assertEqual(self.watcher.combat.path, new)
+        self.assertEqual(self.watcher.poll(), [])
+
+    def test_no_combat_log_waits(self):
+        empty = self.scratch / "Empty"
+        empty.mkdir()
+        watcher = rwh_events.Watcher(empty, lambda: "Echo Five")
+        self.assertEqual(watcher.poll(), [])
+        self.assertEqual(watcher.poll(), [])
+        append(empty / "WoWCombatLog-113026_173202.txt", *(LOGS / "WoWCombatLog.txt").read_text().splitlines()[-6:])
+        self.assertEqual(len(watcher.poll()), 1)
+
     def test_tip_notebook(self):
         self.assertEqual(rwh_events.tips("Echo Five", "Westfall"), [])
         rwh_events.save_tip("Echo Five", "Westfall", "Sell Linen Cloth on the auction house.")

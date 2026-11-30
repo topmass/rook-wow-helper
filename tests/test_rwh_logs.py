@@ -53,6 +53,31 @@ class CombatLog(unittest.TestCase):
         self.assertFalse(rwh_logs.in_combat(Path("/nonexistent/WoWCombatLog.txt")))
 
 
+class Newest(unittest.TestCase):
+    def test_timestamped_legacy_and_both(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            logs = Path(scratch)
+            self.assertIsNone(rwh_logs.newest(logs, "WoWCombatLog"))
+            self.assertIsNone(rwh_logs.newest(logs / "missing", "WoWCombatLog"))
+            stamped = logs / "WoWCombatLog-113026_173202.txt"
+            stamped.write_text("")
+            (logs / "WoWChatLog-113026_173202.txt").write_text("")  # Another log's name never counts.
+            self.assertEqual(rwh_logs.newest(logs, "WoWCombatLog"), stamped)
+            stamped.unlink()
+            legacy = logs / "WoWCombatLog.txt"
+            legacy.write_text("")
+            self.assertEqual(rwh_logs.newest(logs, "WoWCombatLog"), legacy)
+            older, newer = logs / "WoWCombatLog-113026_090000.txt", logs / "WoWCombatLog-112926_200000.txt"
+            for age, path in ((300, legacy), (200, older), (100, newer)):  # The mtime wins, not the name.
+                path.write_text("")
+                os.utime(path, (time.time() - age,) * 2)
+            self.assertEqual(rwh_logs.newest(logs, "WoWCombatLog"), newer)
+            os.utime(legacy, None)
+            self.assertEqual(rwh_logs.newest(logs, "WoWCombatLog"), legacy)
+            (logs / "WoWCombatLog-dir.txt").mkdir()  # Only a file counts.
+            self.assertEqual(rwh_logs.newest(logs, "WoWCombatLog"), legacy)
+
+
 class ChatLog(unittest.TestCase):
     def test_only_game_events_pass(self):
         events = rwh_logs.chat_events(LOGS / "WoWChatLog.txt")
