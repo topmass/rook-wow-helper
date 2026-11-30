@@ -121,55 +121,6 @@ class AddOn(unittest.TestCase):
         char = rwh_lua.loads(done.stdout)["RookWoWDB"]["chars"]["Echo Five-Realm One"]
         self.assertEqual(rwh_lua.as_list(char["professions"]), [{"name": "Schneiderei", "rank": 80, "cap": 150}])
 
-    def test_chat_log_flush(self):
-        # Each step: the clock, whether chat logging is on, then an event or a /rw command. Each output line is the
-        # step's LoggingChat calls with an argument, or the add-on's printed reply.
-        flush = r'''
-local handlers, registered, now, logging, calls = {}, {}, 0, false, {}
-function CreateFrame() return { RegisterEvent = function(_, event) registered[event] = true end,
-    SetScript = function(_, _, fn) handlers.event = fn end } end
-SlashCmdList, C_Map = {}, {}
-function print(text) io.write(text, "\n") end
-function GetTime() return now end
-function UnitName() return "Echo Five" end
-function GetRealmName() return "Realm One" end
-function LoggingChat(on)
-    if on ~= nil then logging, calls[#calls + 1] = on, tostring(on) end
-    return logging
-end
-dofile(arg[1])
-for _, event in ipairs({ "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "LOOT_CLOSED", "QUEST_TURNED_IN" }) do
-    assert(registered[event], event)
-end
-local steps = {
-    { 0, false, "LOOT_CLOSED" },              -- Off: it never turns logging on.
-    { 1, true, "LOOT_CLOSED" },               -- On: off, then on again.
-    { 30, true, "PLAYER_LEVEL_UP" },          -- Within 60 s of the last flush.
-    { 60.5, true, "ZONE_CHANGED_NEW_AREA" },  -- 59.5 s after it: still too soon.
-    { 61, true, "ZONE_CHANGED_NEW_AREA" },
-    { 200, true, "BAG_UPDATE" },              -- Not one of the four events.
-    { 200, true, "QUEST_TURNED_IN" },
-    { 300, true, "/rw flush" },               -- Turned off by the player.
-    { 400, true, "PLAYER_LEVEL_UP" },
-    { 401, true, "/rw flush" },               -- And on again.
-    { 402, true, "PLAYER_LEVEL_UP" },
-}
-for _, step in ipairs(steps) do
-    now, logging, calls = step[1], step[2], {}
-    if step[3] == "/rw flush" then SlashCmdList.ROOKWOW("flush") else handlers.event(nil, step[3]) end
-    io.write(step[3], ": ", table.concat(calls, " "), "\n")
-end
-io.write("saved flushChat: ", tostring(RookWoWDB.flushChat), "\n")
-'''
-        lua = shutil.which("lua5.1") or shutil.which("luajit")
-        done = subprocess.run([lua, "-", str(ADDON)], input=flush, capture_output=True, text=True, timeout=30)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.splitlines(), [
-            "LOOT_CLOSED: ", "LOOT_CLOSED: false true", "PLAYER_LEVEL_UP: ", "ZONE_CHANGED_NEW_AREA: ",
-            "ZONE_CHANGED_NEW_AREA: false true", "BAG_UPDATE: ", "QUEST_TURNED_IN: false true",
-            "Rook WoW: chat log flush off.", "/rw flush: ", "PLAYER_LEVEL_UP: ",
-            "Rook WoW: chat log flush on.", "/rw flush: ", "PLAYER_LEVEL_UP: false true", "saved flushChat: true"])
-
     def test_pin_in_this_or_another_zone(self):
         # A made-up map tree: the world, a continent, three zones, and a cave named like a zone and listed before it,
         # which takes no pin. The player stands in Ashfen. Each output line is the add-on's reply, then the waypoint

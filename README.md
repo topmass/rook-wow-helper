@@ -24,6 +24,8 @@ The game's own logs are not live:
 - Loot, money, XP and quests come from the chat log after logout, or in late batches. The game holds the chat log in memory until about 48 KB of chat builds up. A `/reload` does not write it.
 - Level-ups come from the Rook WoW add-on's saved data at the next `/reload` or logout. Rook can also read the level from the screenshot it gets with each request.
 
+The game writes the chat log only after about 48 KB of chat or at logout, and an add-on cannot make it write sooner (tested on WoW: Forever).
+
 `wowhelp-setup` shows each log's size and when the game last wrote it.
 
 ## Recommended add-ons
@@ -89,10 +91,6 @@ A Rook build with plugin event support speaks up on its own when you enter a new
 - **A death** gets what killed you, in one sentence.
 
 Fights get no running commentary. The combat log comes in batches about 5 minutes apart, so each event says how long ago it happened, such as "3 minutes ago". Rook drops an event it could not speak within 30 seconds of reading it, such as through a call. An event more than 10 minutes old when read is never told, such as one from before Rook started. Only the zone you end a batch in is told, and a zone you left less than 10 minutes ago is not told again.
-
-### Optional chat log flush
-
-The Rook WoW add-on tries to make the game write the chat log sooner. On a level-up, a new zone, closed loot or a quest turn-in, it turns chat logging off and on again. It does this at most once a minute, and only when the chat log is on already. It never turns logging on by itself. It is on by default. Type `/rw flush` to turn it off or on.
 
 An older Rook ignores this. Its plugin check names the new field, and the rest of the plugin runs as normal.
 
