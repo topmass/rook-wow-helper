@@ -112,5 +112,63 @@ class CombatLogName(unittest.TestCase):
         self.assertEqual(self.run_command("wowhelp-combat"), (1, "Not in combat.\n"))
 
 
+class ProfessionPlan(unittest.TestCase):
+    """wowhelp-data professions-plan reads Profession Planner's saved plan for the character played last."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp(prefix="rwh-plan-"))
+        self.game = make_game(self.scratch)
+        self.saved = self.game / "WTF/Account/ACCOUNT1/SavedVariables/ProfPlanner.lua"
+        self.env = mock.patch.dict(os.environ, {"ROOK_WOW_DIR": str(self.game)})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        shutil.rmtree(self.scratch)
+
+    def run_command(self, name, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                relay_commands.COMMANDS[name](argv)
+            except SystemExit as stop:
+                return stop.code, out.getvalue() + err.getvalue()
+        return 0, out.getvalue()
+
+    def test_plan(self):
+        code, out = self.run_command("wowhelp-data", ["professions-plan"])
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[:5], [
+            "Tailoring: 82, planned to 150.",
+            "Next crafts: Soft Gloves 80 to 95; Soft Vest 95 to 110.",
+            "Still to buy: 45 x Soft Weave (you hold 15 of 60), 8 x Spool of Thread (you hold 0 of 8).",
+            "Craft on the way: 6 x Bolt of Soft Weave.",
+            "Cooking: 40, planned to 75."])
+        self.assertIn("Next crafts: Spiced Stew 35 to 55.\nStill to buy: 10 x item 900009 (you hold 0 of 10).\n", out)
+        self.assertRegex(out, r"\nProfession Planner: The game last saved this .+\. It saves at logout and at /reload\.\n$")
+        self.assertNotIn("Wrong Realm", out)
+        self.assertNotIn("Other Character", out)
+
+    def test_missing_and_damaged_file(self):
+        no_plan = ("Profession Planner has no saved plan for Echo Five. Open the profession window in the game so "
+                   "it plans a route, then /reload.")
+        self.saved.write_text("ProfPlannerDB = {\n[\"needs\"] = {\n")
+        code, out = self.run_command("wowhelp-data", ["professions-plan"])
+        self.assertEqual(code, no_plan)
+        self.assertIn("Could not read ProfPlanner's saved data: ", out)
+        self.saved.unlink()
+        self.assertEqual(self.run_command("wowhelp-data", ["professions-plan"]), (no_plan, ""))
+
+    def test_setup_lists_it(self):
+        _, out = self.run_command("wowhelp-setup", [])
+        self.assertIn("Missing: Profession Planner (profplanner), for the cheapest plan to level a profession: next "
+                      "crafts and what to buy. download page https://www.curseforge.com/wow/addons/profplanner.\n", out)
+        (self.game / "Interface/AddOns/ProfPlanner").mkdir()
+        (self.game / "Interface/AddOns/ProfPlanner/ProfPlanner.toc").write_text("## Interface: 16001\n")
+        _, out = self.run_command("wowhelp-setup", [])
+        self.assertIn("Profession Planner.\n", out.split("Wired in: ")[1])
+        self.assertNotIn("Missing: Profession Planner", out)
+
+
 if __name__ == "__main__":
     unittest.main()

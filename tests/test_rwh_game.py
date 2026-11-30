@@ -122,6 +122,10 @@ class Game(unittest.TestCase):
         self.assertEqual(prices[2589], [("PvP Horde", 23, "Nov 26")])
         self.assertEqual(prices[999999], [])
         self.assertEqual(houses, ["PvP Horde"])
+        plans, _ = rwh_game.profession_plans(self.game, "delta four")  # Any realm when none matches.
+        self.assertEqual([(plan["profession"], plan["steps"]) for plan in plans],
+                         [("Tailoring", [("Other Character Wrap", None, None)])])
+        self.assertEqual(rwh_game.profession_plans(self.game, "Nobody")[0], [])
 
     def test_install_from_a_zip(self):
         addons = self.game / "Interface/AddOns"

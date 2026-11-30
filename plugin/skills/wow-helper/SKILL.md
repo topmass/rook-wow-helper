@@ -1,6 +1,6 @@
 ---
 name: wow-helper
-description: Help the player with WoW: Forever from data the game writes itself. Use it for add-on setup, what killed them, loot and prices, quests and map pins, and gear, bags, bank, mail, professions, Hearthstone and flight paths.
+description: Help the player with WoW: Forever from data the game writes itself. Use it for add-on setup, what killed them, loot and prices, quests and map pins, and gear, bags, bank, mail, professions, profession plans, Hearthstone and flight paths.
 allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
 ---
 
@@ -11,7 +11,7 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
 ## Where the data comes from
 
 - **The picture.** A request from the game carries a screenshot of the game window. Read the zone, the coordinates under the minimap, the target and its health, and any open panel from it.
-- **Add-on saved data.** The game writes it only at logout and at `/reload`. So bags, gear, bank, mail, quests, professions and flight paths are only as fresh as the player's last `/reload` or logout. Every command prints the age. Always tell the player when the data may be old.
+- **Add-on saved data.** The game writes it only at logout and at `/reload`. So bags, gear, bank, mail, quests, professions, profession plans and flight paths are only as fresh as the player's last `/reload` or logout. Every command prints the age. Always tell the player when the data may be old.
 - **Not there yet.** When the player asks about something the saved data may not have yet, say: "Type slash reload and ask me again."
 - **Live.** Deaths, loot, level-ups and zone changes come live from the game's own logs. **The combat log** answers "what killed me". **The chat log** gives loot, money, XP, reputation, skill-ups and finished quests. No player chat ever reaches you.
 - **Prices.** TradeSkillMaster's public price file comes first, and Auctionator's last scan is the fallback. Each price line names its source. With a TradeSkillMaster price, put "Pricing data from TradeSkillMaster" in the written part.
@@ -21,6 +21,7 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
 - `relay.py wowhelp-death`: the last death, the killing blow and the hits before it.
 - `relay.py wowhelp-loot [MINUTES]`: recent loot with TradeSkillMaster, Auctionator and vendor prices, plus money, XP, skill-ups and quests. 30 minutes by default.
 - `relay.py wowhelp-quest`: the quest log with objectives and next stops, the latest Questie entries, and TomTom or Rook WoW pins.
+- `relay.py wowhelp-data professions-plan`: Profession Planner's saved plan: skill now and target, next crafts, and what is still to buy.
 - `relay.py wowhelp-data PART`: gear, bags, bank, mail, professions, hearth, flights, items (every character's counts from TradeSkillMaster), `find WORDS`, or `peek ADDON [KEY...]` for any other add-on's saved data.
 - `relay.py wowhelp-setup`: which add-ons are wired in, which are missing, and whether the two logs are on.
 
@@ -29,7 +30,7 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
 1. Run `relay.py wowhelp-setup`.
 2. Wired in. Say: "I found <add-ons>, so I can already read <what they give, in a few words>." With none, say: "I didn't find any of the add-ons I read yet."
 3. Missing. Say: "Heads up, a few add-ons would help me a lot." Name at most three, in the order setup lists them, one short clause each: "<Add-on> would let me <gives>." With more, add: "And <n> more, if you want the full list." Then ask: "Do you want me to get them for you?"
-   - Setup lists the most useful first: TradeSkillMaster, Auctionator, Forever Leveling BiS, Questie, then TomTom, Bagnon, Syndicator and Rook WoW.
+   - Setup lists the most useful first: TradeSkillMaster, Auctionator, Forever Leveling BiS, Questie, then TomTom, Bagnon, Syndicator, Profession Planner and Rook WoW.
    - TradeSkillMaster adds item counts for every character. Prices come from its public price file, with or without the add-on. Never say the add-on alone gives prices on Linux: that needs TSM's Desktop App.
 4. Only after a yes, run `relay.py wowhelp-setup get NAME` for each one the player picks.
    - Installed. Say: "<Add-on> is in. Type slash reload in the game, or restart it, and it's live." With several, say it once for all of them.
@@ -43,10 +44,11 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
 
 ## A first project together
 
-After setup, you may suggest a fun first thing to try: pick and set up a profession-leveling planner add-on together.
+After setup, you may suggest a fun first thing to try: level a profession the cheap way with Profession Planner.
 
-- Help the player find one on official add-on pages, such as CurseForge. Compare a few by what the pages say.
-- `wowhelp-setup get` installs only the add-ons setup lists. For a planner, the player downloads it from its official page and installs it.
+- Say: "Want to level a profession together? Profession Planner works out the cheapest route, and I can read its plan."
+- If setup lists it as missing, the player downloads the zip from its official page. Then `relay.py wowhelp-setup get profplanner ZIP` installs it.
+- Once the player has opened the profession window and typed `/reload`, `relay.py wowhelp-data professions-plan` gives the plan to talk through.
 
 ## Map pins
 

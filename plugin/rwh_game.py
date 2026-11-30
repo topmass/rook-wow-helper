@@ -55,6 +55,9 @@ ADDONS = {
                "page": "https://www.curseforge.com/wow/addons/bagnon"},
     "syndicator": {"label": "Syndicator", "folder": "Syndicator", "gives": "a record of every character's items",
                    "page": "https://www.curseforge.com/wow/addons/syndicator"},
+    "profplanner": {"label": "Profession Planner", "folder": "ProfPlanner",
+                    "gives": "the cheapest plan to level a profession: next crafts and what to buy",
+                    "page": "https://www.curseforge.com/wow/addons/profplanner"},
     "rookwow": {"label": "Rook WoW", "folder": "RookWoW", "bundled": True,
                 "gives": "gear, bags, bank, mail, professions, quests, Hearthstone and flight paths"},
 }
@@ -168,6 +171,48 @@ def tomtom_waypoints(game, name):
                 title = pin.get("title") or (key.split(":", 3)[3] if key.count(":") >= 3 else "")
                 out.append((map_id, round(pin[2] * 100, 1), round(pin[3] * 100, 1), title))
     return out
+
+
+def profession_plans(game, name, realm=None):
+    """(the character's Profession Planner plans, the file's age in seconds). Each plan is {"profession", "skill",
+    "target", "steps": [(recipe, from, to)], "buy": [(item, to buy, needed)], "craft": [(item, to craft)]}, the
+    profession opened last first. Reads only what the add-on saved: its route data stays in the add-on."""
+    values, ago = read(game, "ProfPlanner", ["ProfPlannerDB"])
+    table = lambda value: value if isinstance(value, dict) else {}  # A damaged part reads as empty.
+    whole = lambda value: value if isinstance(value, int) else None
+    db = table(values.get("ProfPlannerDB"))
+    # The add-on keys a character as Name-Realm; a name has no dash, so the first one splits them.
+    keys = sorted((key for key in table(db.get("needs")) if name and str(key).split("-", 1)[0].lower() == name.lower()),
+                  key=lambda key: str(key) != f"{name}-{realm}")
+    if not keys:
+        return [], ago
+    key, names = keys[0], table(db.get("itemNames"))
+    plans = []
+    for profession, need in table(db["needs"][key]).items():
+        need = table(need)
+        if whole(need.get("target")) is None:
+            continue
+        saved = table(table(db.get("professions")).get(profession))
+        frozen, kept = table(table(saved.get("frozen")).get(key)), table(table(saved.get("keptStep")).get(key))
+        skill = whole(need.get("skill")) or 0
+        if frozen:  # A frozen route keeps its recipes, so its next steps are the plan.
+            steps = [(row.get("recipe"), whole(row.get("from")), row["to"])
+                     for row in map(table, rwh_lua.as_list(frozen.get("segments"))) if (whole(row.get("to")) or 0) > skill]
+        elif kept.get("recipe"):
+            steps = [(kept["recipe"], whole(kept.get("from")), whole(kept.get("to")))]
+        else:
+            steps = [(need["step"], None, None)] if isinstance(need.get("step"), str) else []
+        buy, craft = [], []
+        for item, row in table(need.get("items")).items():
+            row, label = table(row), names.get(item) if isinstance(names.get(item), str) else f"item {item}"
+            if whole(row.get("craft")):
+                craft.append((label, row["craft"]))
+            elif (whole(row.get("buy")) or 0) > 0:
+                buy.append((label, row["buy"], whole(row.get("need")) or row["buy"]))
+        plans.append({"profession": profession, "skill": skill, "target": need["target"], "steps": steps,
+                      "buy": sorted(buy, key=lambda row: -row[1]), "craft": craft})
+    plans.sort(key=lambda plan: plan["profession"] != db.get("lastProfession"))
+    return plans, ago
 
 
 def tsm_inventory(game):

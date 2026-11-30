@@ -9,14 +9,14 @@ Ask Rook things like "what killed me", "is this loot worth anything" or "where's
 Rook WoW Helper reads what the game shows you or writes to disk itself, plus one public price file:
 
 - **The game window.** Rook already sees a screenshot of the focused window when you ask.
-- **Add-on saved data.** It reads data from Questie, TomTom, TradeSkillMaster and Auctionator. It can also look into any other add-on's saved data, such as Forever Leveling BiS. The game writes this data at logout and at `/reload`.
+- **Add-on saved data.** It reads data from Questie, TomTom, TradeSkillMaster, Auctionator and Profession Planner. It can also look into any other add-on's saved data, such as Forever Leveling BiS. The game writes this data at logout and at `/reload`.
 - **The combat log.** It reads the last part only.
 - **The chat log.** It keeps loot, money, XP, reputation, skill-ups, finished quests, zone changes and level-ups. It drops everything players say, including whispers.
 - **TradeSkillMaster's public price file.** It prices your loot. See [Prices](#prices).
 
 ## How fresh the data is
 
-Add-on saved data is only as fresh as your last `/reload` or logout. That covers bags, gear, bank, mail, quests, professions and flight paths. Every command says how old its data is. If you ask about something the game has not saved yet, Rook asks you to type `/reload` and ask again.
+Add-on saved data is only as fresh as your last `/reload` or logout. That covers bags, gear, bank, mail, quests, professions, profession plans and flight paths. Every command says how old its data is. If you ask about something the game has not saved yet, Rook asks you to type `/reload` and ask again.
 
 Deaths, loot, level-ups and zone changes come live from the game's own chat and combat logs.
 
@@ -28,9 +28,11 @@ Setup recommends these, most useful first:
 2. **Auctionator**, for prices when TSM has none.
 3. **Forever Leveling BiS**, for gear upgrade scores.
 4. **Questie**, for quests and map pins in the game. Rook reads its quest history.
-5. **TomTom**, **Bagnon**, **Syndicator** and the bundled **Rook WoW** add-on, for waypoints, every character's items, and your quest log, gear and professions.
+5. **TomTom**, **Bagnon** and **Syndicator**, for waypoints and every character's items.
+6. **Profession Planner**, for the cheapest way to level a profession. Rook reads its saved plan: your skill and target, the next crafts, and what is still to buy.
+7. The bundled **Rook WoW** add-on, for your quest log, gear and professions.
 
-Rook names at most three at a time. After setup, it may suggest a first project together: pick a profession-leveling planner add-on from official add-on pages and set it up.
+Rook names at most three at a time. After setup, it may suggest a first project together: level a profession with Profession Planner.
 
 ## Prices
 

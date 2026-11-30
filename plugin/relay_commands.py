@@ -13,7 +13,8 @@ relay.py wowhelp-loot [MINUTES]  Loot, money, XP, reputation, skill-ups and ques
                     from TradeSkillMaster's public price file first and Auctionator after.
 relay.py wowhelp-quest [--tip ZONE TIP]  The quest log, the latest Questie entries, and the saved map pins.
                     --tip first saves a zone tip Rook gave, so it never repeats.
-relay.py wowhelp-data PART  gear, bags, bank, mail, professions, hearth, flights, items, find WORDS, or peek ADDON [KEY...].
+relay.py wowhelp-data PART  gear, bags, bank, mail, professions, professions-plan, hearth, flights, items,
+                    find WORDS, or peek ADDON [KEY...].
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
 relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, level-up or death."""
 
@@ -230,6 +231,22 @@ def data(argv):
             if "money" in parts:
                 print(f"{who} gold: {game_mod.money(parts['money'])}")
         return print("TradeSkillMaster: " + _saved_note(ago))
+    if part == "professions-plan":
+        name = game_mod.current_character(game)
+        plans, ago = game_mod.profession_plans(game, name, game_mod.current_realm(game))
+        if not plans:
+            sys.exit(f"Profession Planner has no saved plan for {name or 'this character'}. Open the profession "
+                     "window in the game so it plans a route, then /reload.")
+        for plan in plans:
+            print(f"{plan['profession']}: {plan['skill']}, planned to {plan['target']}.")
+            if plan["steps"]:
+                print("Next crafts: " + "; ".join(f"{recipe} {low} to {high}" if low is not None and high else
+                                                  str(recipe) for recipe, low, high in plan["steps"][:3]) + ".")
+            print("Still to buy: " + (", ".join(f"{count} x {item} (you hold {need - count} of {need})"
+                                                for item, count, need in plan["buy"][:8]) or "nothing") + ".")
+            if plan["craft"]:
+                print("Craft on the way: " + ", ".join(f"{count} x {item}" for item, count in plan["craft"]) + ".")
+        return print("Profession Planner: " + _saved_note(ago))
     char, ago = _rook_char(game)
     if not char:
         sys.exit("The Rook WoW add-on has no saved data yet. wowhelp-setup get rookwow installs it; "
@@ -268,7 +285,7 @@ def data(argv):
                         rows.append(f"{who} {where}: {entry.get('count', 1)} x {entry.get('name')}")
         print("\n".join(rows) or f"No saved item matches {words}.")
     else:
-        sys.exit("Usage: relay.py wowhelp-data gear|bags|bank|mail|professions|hearth|flights|items|find WORDS|peek ADDON [KEY...]")
+        sys.exit("Usage: relay.py wowhelp-data gear|bags|bank|mail|professions|professions-plan|hearth|flights|items|find WORDS|peek ADDON [KEY...]")
     print(note)
 
 
