@@ -243,10 +243,37 @@ frame:SetScript("OnEvent", function(_, event)
     end
 end)
 
--- /rw way X Y [label] pins a spot on the current map with the game's own waypoint. /rw way clear removes it.
+-- The map at the top of the player's map tree, such as the world or a continent, or nil.
+local function topMap()
+    local info = safe(C_Map.GetMapInfo, safe(C_Map.GetBestMapForUnit, "player") or 0)
+    while type(info) == "table" and type(info.parentMapID) == "number" and info.parentMapID > 0 do
+        local parent = safe(C_Map.GetMapInfo, info.parentMapID)
+        if type(parent) ~= "table" then
+            break
+        end
+        info = parent
+    end
+    return type(info) == "table" and info.mapID or nil
+end
+
+-- (uiMapID, name) of the map with this name in any case, from every map under the world map, or else under the
+-- top of the player's map tree. nil when no map has the name.
+local function findMap(name)
+    local wanted = name:lower()
+    for _, root in ipairs({ safe(C_Map.GetFallbackWorldMapID) or false, topMap() or false }) do
+        for _, info in ipairs(root and safe(C_Map.GetMapChildrenInfo, root, nil, true) or {}) do
+            if type(info) == "table" and type(info.name) == "string" and info.name:lower() == wanted then
+                return info.mapID, info.name
+            end
+        end
+    end
+end
+
+-- /rw way [zone] X Y [label] pins a spot with the game's own waypoint, on the named zone's map or else the current
+-- one. The zone is all before the first pair of numbers, the label all after it. /rw way clear removes the pin.
 SLASH_ROOKWOW1 = "/rw"
 SlashCmdList.ROOKWOW = function(text)
-    local x, y, label = (text or ""):match("^%s*way%s+([%d.]+)[,%s]+([%d.]+)%s*(.*)$")
+    local zone, x, y, label = (text or ""):match("^%s*way%s+(.-)%s*([%d.]+)[,%s]+([%d.]+)%s*(.*)$")
     local char = record()
     if (text or ""):match("^%s*flush%s*$") then
         RookWoWDB.flushChat = RookWoWDB.flushChat == false
@@ -257,9 +284,16 @@ SlashCmdList.ROOKWOW = function(text)
         char.pins = {}
         return print("Rook WoW: pin cleared.")
     end
-    local map = safe(C_Map.GetBestMapForUnit, "player")
+    local map, where = safe(C_Map.GetBestMapForUnit, "player"), ""
+    if zone and zone ~= "" then
+        map, where = findMap(zone)
+        if not map then
+            return print(("Rook WoW: I cannot find the zone %s."):format(zone))
+        end
+        where = " in " .. where
+    end
     if not x or not map then
-        return print("Rook WoW saves your data at logout and /reload. /rw way X Y [label] sets a map pin. "
+        return print("Rook WoW saves your data at logout and /reload. /rw way [zone] X Y [label] sets a map pin. "
             .. "/rw flush turns the chat log flush off or on.")
     end
     x, y = tonumber(x), tonumber(y)
@@ -269,5 +303,5 @@ SlashCmdList.ROOKWOW = function(text)
     safe(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
     safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint, true)
     char.pins = { { map = map, x = x, y = y, label = label ~= "" and label or nil } }
-    print(("Rook WoW: pin at %.1f, %.1f%s."):format(x, y, label ~= "" and " (" .. label .. ")" or ""))
+    print(("Rook WoW: pin at %.1f, %.1f%s%s."):format(x, y, where, label ~= "" and " (" .. label .. ")" or ""))
 end

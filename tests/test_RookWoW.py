@@ -170,6 +170,58 @@ io.write("saved flushChat: ", tostring(RookWoWDB.flushChat), "\n")
             "Rook WoW: chat log flush off.", "/rw flush: ", "PLAYER_LEVEL_UP: ",
             "Rook WoW: chat log flush on.", "/rw flush: ", "PLAYER_LEVEL_UP: false true", "saved flushChat: true"])
 
+    def test_pin_in_this_or_another_zone(self):
+        # A made-up map tree: the world, a continent, and three zones. The player stands in Ashfen. Each output line
+        # is the add-on's reply, then the waypoint it set, if any.
+        pins = r'''
+local set, tracked = nil, false
+SlashCmdList = {}
+function CreateFrame() return { RegisterEvent = function() end, SetScript = function() end } end
+function UnitName() return "Echo Five" end
+function GetRealmName() return "Realm One" end
+function print(text) io.write(text, "\n") end
+local maps = { [1] = { mapID = 1, name = "Azeroth", mapType = 1, parentMapID = 0 },
+    [10] = { mapID = 10, name = "Northlands", mapType = 2, parentMapID = 1 },
+    [100] = { mapID = 100, name = "Misty Vale", mapType = 3, parentMapID = 10 },
+    [101] = { mapID = 101, name = "Ashfen", mapType = 3, parentMapID = 10 },
+    [102] = { mapID = 102, name = "Old Mill Cave", mapType = 4, parentMapID = 100 } }
+local function under(id)
+    local out = {}
+    for _, info in pairs(maps) do
+        local up = info.parentMapID
+        while up and up ~= 0 and up ~= id do up = maps[up] and maps[up].parentMapID end
+        if up == id then out[#out + 1] = info end
+    end
+    table.sort(out, function(a, b) return a.mapID < b.mapID end)
+    return out
+end
+C_Map = { GetBestMapForUnit = function() return 101 end, GetMapInfo = function(id) return maps[id] end,
+    GetFallbackWorldMapID = function() return 1 end,
+    GetMapChildrenInfo = function(id, _, all) assert(all == true); return under(id) end,
+    CanSetUserWaypointOnMap = function(id) return maps[id].mapType == 3 end,
+    SetUserWaypoint = function(point) set = point end, ClearUserWaypoint = function() set = nil end }
+C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) tracked = on end }
+UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map = map, x = x, y = y } end }
+dofile(arg[1])
+for _, command in ipairs({ "way 40.5 60 the camp", "way Misty Vale 12.5 80 old mill 2", "way misty VALE 30,30",
+    "way Nowhere Land 30 30", "way Misty Vale 140 60", "way 4.0.0 60", "way Northlands 50 50" }) do
+    set, tracked = nil, false
+    SlashCmdList.ROOKWOW(command)
+    io.write(set and ("set %d %.3f %.3f %s"):format(set.map, set.x, set.y, tostring(tracked)) or "set nothing", "\n")
+end
+'''
+        lua = shutil.which("lua5.1") or shutil.which("luajit")
+        done = subprocess.run([lua, "-", str(ADDON)], input=pins, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(), [
+            "Rook WoW: pin at 40.5, 60.0 (the camp).", "set 101 0.405 0.600 true",  # This zone, as before.
+            "Rook WoW: pin at 12.5, 80.0 in Misty Vale (old mill 2).", "set 100 0.125 0.800 true",
+            "Rook WoW: pin at 30.0, 30.0 in Misty Vale.", "set 100 0.300 0.300 true",  # Any case.
+            "Rook WoW: I cannot find the zone Nowhere Land.", "set nothing",
+            "Rook WoW: I cannot pin that spot on this map.", "set nothing",  # Past 100.
+            "Rook WoW: I cannot pin that spot on this map.", "set nothing",  # No number.
+            "Rook WoW: I cannot pin that spot on this map.", "set nothing"])  # The game allows no pin there.
+
 
 if __name__ == "__main__":
     unittest.main()

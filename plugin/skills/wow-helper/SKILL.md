@@ -56,7 +56,11 @@ After setup, you may suggest a fun first thing to try: level a profession the ch
 
 ## Map pins
 
-Without TomTom, the Rook WoW add-on sets pins. Copy the command with `relay.py clip "/rw way X Y LABEL"`. With TomTom, copy `/way X Y LABEL` instead. Say: "It's on your clipboard. Paste it into chat."
+Without TomTom, the Rook WoW add-on sets pins. Copy the command with `relay.py clip`. With TomTom, copy the `/way` form instead.
+
+- In the zone the player is in: `/rw way X Y LABEL`, or `/way X Y LABEL` with TomTom.
+- In another zone: `/rw way ZONE X Y LABEL`, or `/way ZONE X Y LABEL` with TomTom. Write the zone's full name, such as `/rw way Elwynn Forest 42 65 Goldshire`.
+- Say: "It's on your clipboard. Paste it into chat."
 
 ## Event turns
 
