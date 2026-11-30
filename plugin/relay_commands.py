@@ -16,7 +16,7 @@ relay.py wowhelp-quest [--tip ZONE TIP]  The quest log, the latest Questie entri
 relay.py wowhelp-data PART  gear, bags, bank, mail, professions, professions-plan, hearth, flights, items,
                     find WORDS, or peek ADDON [KEY...].
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
-relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, level-up or death."""
+relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, death or saved level-up."""
 
 HERE = Path(__file__).resolve().parent
 
@@ -71,10 +71,21 @@ def setup(argv):
                    f"I can fetch it from its GitHub release" if spec.get("github") else f"download page {spec['page']}")
             print(f"Missing: {spec['label']} ({key}), for {spec['gives']}. {how}.")
     logs_dir = game / "Logs"
-    for stem, command in (("WoWCombatLog", "/combatlog"), ("WoWChatLog", "/chatlog")):
+    for stem, command, how in (
+            ("WoWCombatLog", "/combatlog", "about every 5 minutes, so deaths and zone changes come within about 5 "
+                                           "minutes"),
+            ("WoWChatLog", "/chatlog", "only at logout, or after about 48 KB of chat, so loot, money, XP and quests "
+                                       "come late")):
         path = logs.newest(logs_dir, stem)
-        state = "on" if path else f"off: type {command} in the game to turn it on"
-        print(f"{path.name if path else stem + '.txt'}: {state}.")
+        if not path:
+            print(f"{stem}.txt: off: type {command} in the game to turn it on.")
+            continue
+        info = path.stat()
+        size = (f"{info.st_size / 1048576:.1f} MB" if info.st_size >= 1048576 else
+                f"{max(1, round(info.st_size / 1024))} KB")
+        state = (f"on, {size}, last written {game_mod.age(time.time() - info.st_mtime)}" if info.st_size else
+                 "on, but empty")
+        print(f"{path.name}: {state}. The game writes it {how}.")
     try:
         found = re.search(r'(?m)^SET textLocale "(\w+)"', (game / "WTF/Config.wtf").read_text(errors="replace"))
     except OSError:

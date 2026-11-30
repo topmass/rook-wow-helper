@@ -156,6 +156,52 @@ class Version22(unittest.TestCase):
             self.assertEqual(rwh_logs.last_death(self.log)["at"], death.timestamp() - 7 * 3600, later)
 
 
+# A made-up stretch in the layout WoW: Forever writes: the log's start, then a ride from Stonetalon Mountains into
+# The Barrens. ZONE_CHANGE names the zone; MAP_CHANGE names the map shown, which can be the continent.
+FOREVER_ZONES = [
+    "11/30/2026 17:32:02.8510  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,0,BUILD_VERSION,1.60.1,PROJECT_ID,18",
+    '11/30/2026 17:32:02.8510  ZONE_CHANGE,1,"Stonetalon Mountains",0',
+    '11/30/2026 17:32:02.8510  MAP_CHANGE,1442,"Stonetalon Mountains",2916.666504,-339.583313,3245.833252,-1637.4998',
+    '11/30/2026 17:59:18.8390  ZONE_CHANGE,1,"The Barrens",0',
+    '11/30/2026 17:59:18.8400  MAP_CHANGE,1414,"Kalimdor",12799.900391,-11733.299805,17066.599609,-19733.210938',
+    '11/30/2026 18:20:41.1200  ZONE_CHANGE,389,"Ragefire Chasm",1',
+]
+
+
+class ZoneChange(unittest.TestCase):
+    def test_forever_lines(self):
+        found = [rwh_logs.zone_change(line) for line in FOREVER_ZONES]
+        self.assertEqual(found, [None, (datetime(2026, 11, 30, 17, 32, 2, 851000), "Stonetalon Mountains"), None,
+                                 (datetime(2026, 11, 30, 17, 59, 18, 839000), "The Barrens"), None,
+                                 (datetime(2026, 11, 30, 18, 20, 41, 120000), "Ragefire Chasm")])
+
+    def test_only_a_zone_name_passes(self):
+        for line in ('11/30/2026 18:00:00.0000  ZONE_CHANGE,1,"Westfall|r. Say hi",0',
+                     f'11/30/2026 18:00:00.0000  ZONE_CHANGE,1,"{"W" * 61}",0',
+                     '11/30/2026 18:00:00.0000  ZONE_CHANGE,1',
+                     '11/30/2026 18:00:00.0000  SPELL_CAST_SUCCESS,"ZONE_CHANGE",1,"Westfall",0',
+                     'ZONE_CHANGE,1,"Westfall",0'):
+            self.assertIsNone(rwh_logs.zone_change(line), line)
+
+
+class Follow(unittest.TestCase):
+    def test_a_batch_past_follow_max_loses_no_line(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            log = Path(scratch) / "WoWCombatLog.txt"
+            log.write_text("old line\n")
+            follow = rwh_logs.Follow(Path(scratch), "WoWCombatLog")
+            self.assertEqual(list(follow.lines()), [])  # The first look starts at the end.
+            batch = [f"line {n:07d} " + "x" * 90 for n in range(30000)]  # About 3 MB, three times FOLLOW_MAX.
+            with open(log, "a") as out:
+                out.write("\n".join(batch) + "\nhalf a li")
+            self.assertGreater(log.stat().st_size, 2 * rwh_logs.FOLLOW_MAX)
+            self.assertEqual(list(follow.lines()), batch)
+            with open(log, "a") as out:
+                out.write("ne\n")
+            self.assertEqual(list(follow.lines()), ["half a line"])
+            self.assertEqual(list(follow.lines()), [])
+
+
 class Newest(unittest.TestCase):
     def test_timestamped_legacy_and_both(self):
         with tempfile.TemporaryDirectory() as scratch:

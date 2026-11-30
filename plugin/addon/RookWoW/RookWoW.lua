@@ -199,14 +199,35 @@ local function snapshot()
     char.hearth, char.quests = hearth(), quests()
 end
 
+-- The game holds the chat log in memory until about 48 KB build up. Turning logging off and on again may write it
+-- out, so Rook sees loot and quests sooner. This runs only when the chat log is on already, at most once a minute.
+-- LoggingChat itself prints nothing: the yellow line comes from the /chatlog command. /rw flush turns this off or on.
+local FLUSH_EVENTS = { PLAYER_LEVEL_UP = true, ZONE_CHANGED_NEW_AREA = true, LOOT_CLOSED = true,
+    QUEST_TURNED_IN = true }
+local FLUSH_GAP = 60
+local lastFlush
+local function flushChat()
+    local now = safe(GetTime)
+    if (type(RookWoWDB) == "table" and RookWoWDB.flushChat == false) or not now
+        or (lastFlush and now - lastFlush < FLUSH_GAP) or not safe(LoggingChat) then
+        return
+    end
+    lastFlush = now
+    safe(LoggingChat, false)
+    safe(LoggingChat, true)
+end
+
 local frame = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
-    "PLAYERBANKSLOTS_CHANGED", "MAIL_INBOX_UPDATE", "TAXIMAP_OPENED" }) do
+    "PLAYERBANKSLOTS_CHANGED", "MAIL_INBOX_UPDATE", "TAXIMAP_OPENED", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA",
+    "LOOT_CLOSED", "QUEST_TURNED_IN" }) do
     frame:RegisterEvent(event)
 end
 local atBank = false
 frame:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_LOGIN" then
+    if FLUSH_EVENTS[event] then
+        flushChat()
+    elseif event == "PLAYER_LOGIN" then
         record()
     elseif event == "PLAYER_LOGOUT" then
         snapshot()
@@ -227,6 +248,10 @@ SLASH_ROOKWOW1 = "/rw"
 SlashCmdList.ROOKWOW = function(text)
     local x, y, label = (text or ""):match("^%s*way%s+([%d.]+)[,%s]+([%d.]+)%s*(.*)$")
     local char = record()
+    if (text or ""):match("^%s*flush%s*$") then
+        RookWoWDB.flushChat = RookWoWDB.flushChat == false
+        return print("Rook WoW: chat log flush " .. (RookWoWDB.flushChat and "on." or "off."))
+    end
     if (text or ""):match("^%s*way%s+clear") then
         safe(C_Map.ClearUserWaypoint)
         char.pins = {}
@@ -234,7 +259,8 @@ SlashCmdList.ROOKWOW = function(text)
     end
     local map = safe(C_Map.GetBestMapForUnit, "player")
     if not x or not map then
-        return print("Rook WoW saves your data at logout and /reload. /rw way X Y [label] sets a map pin.")
+        return print("Rook WoW saves your data at logout and /reload. /rw way X Y [label] sets a map pin. "
+            .. "/rw flush turns the chat log flush off or on.")
     end
     x, y = tonumber(x), tonumber(y)
     if not (x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100) or not safe(C_Map.CanSetUserWaypointOnMap, map) then

@@ -90,9 +90,9 @@ def _mtime(path):
 
 
 def age(seconds_ago):
-    """'5 minutes ago', '3 hours ago' or 'on Nov 24'."""
+    """'40 seconds ago', '5 minutes ago', '3 hours ago' or 'on Nov 24'."""
     if seconds_ago < 90:
-        return "just now"
+        return f"{max(0, round(seconds_ago))} seconds ago"
     if seconds_ago < 5400:
         return f"{round(seconds_ago / 60)} minutes ago"
     if seconds_ago < 36 * 3600:

@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -104,12 +105,31 @@ class CombatLogName(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertRegex(out, r"^Echo Five died [^,]+, at 06:00:05\.\n")
         self.assertIn("Killing blow: Defias Thug, melee, 140 damage, 37 past zero.", out)
-        self.assertIn("WoWCombatLog-113026_173202.txt: on.", self.run_command("wowhelp-setup")[1])
+        self.assertIn("WoWCombatLog-113026_173202.txt: on, 1 KB, last written on Nov 26. The game writes it about every "
+                      "5 minutes, so deaths and zone changes come within about 5 minutes.\n",
+                      self.run_command("wowhelp-setup")[1])
         (self.logs / "WoWCombatLog-113026_173202.txt").unlink()
         self.assertEqual(self.run_command("wowhelp-death"),
                          ("The combat log is off. Type /combatlog in the game, and it records from then on.", ""))
         self.assertIn("WoWCombatLog.txt: off: type /combatlog", self.run_command("wowhelp-setup")[1])
         self.assertEqual(self.run_command("wowhelp-combat"), (1, "Not in combat.\n"))
+
+
+    def test_setup_says_each_logs_size_and_age(self):
+        chat, combat = self.logs / "WoWChatLog.txt", self.logs / "WoWCombatLog.txt"
+        chat.write_text("")  # Empty: the game holds the chat log in memory.
+        combat.write_bytes(b"x" * 1_300_000)
+        os.utime(combat, (time.time() - 40,) * 2)  # Fresh.
+        out = self.run_command("wowhelp-setup")[1]
+        self.assertIn("WoWChatLog.txt: on, but empty. The game writes it only at logout, or after about 48 KB of chat, "
+                      "so loot, money, XP and quests come late.\n", out)
+        self.assertIn("WoWCombatLog.txt: on, 1.2 MB, last written 40 seconds ago. The game writes it about every 5 "
+                      "minutes, so deaths and zone changes come within about 5 minutes.\n", out)
+        chat.write_bytes(b"x" * 49_000)
+        os.utime(chat, (time.time() - 3 * 3600,) * 2)  # Stale: written three hours ago.
+        out = self.run_command("wowhelp-setup")[1]
+        self.assertIn("WoWChatLog.txt: on, 48 KB, last written 3 hours ago. The game writes it only at logout", out)
+        self.assertNotIn("just", out)
 
 
 class ProfessionPlan(unittest.TestCase):

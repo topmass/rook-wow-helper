@@ -10,15 +10,21 @@ Rook WoW Helper reads what the game shows you or writes to disk itself, plus one
 
 - **The game window.** Rook already sees a screenshot of the focused window when you ask.
 - **Add-on saved data.** It reads data from Questie, TomTom, TradeSkillMaster, Auctionator and Profession Planner. It can also look into any other add-on's saved data, such as Forever Leveling BiS. The game writes this data at logout and at `/reload`.
-- **The combat log.** It reads the last part only.
-- **The chat log.** It keeps loot, money, XP, reputation, skill-ups, finished quests, zone changes and level-ups. It drops everything players say, including whispers.
+- **The combat log.** It reads deaths and zone changes. The game writes it about every 5 minutes.
+- **The chat log.** It keeps loot, money, XP, reputation, skill-ups and finished quests. It drops everything players say, including whispers. The game writes it only at logout, or after about 48 KB of chat.
 - **TradeSkillMaster's public price file.** It prices your loot. See [Prices](#prices).
 
 ## How fresh the data is
 
 Add-on saved data is only as fresh as your last `/reload` or logout. That covers bags, gear, bank, mail, quests, professions, profession plans and flight paths. Every command says how old its data is. If you ask about something the game has not saved yet, Rook asks you to type `/reload` and ask again.
 
-Deaths, loot, level-ups and zone changes come live from the game's own chat and combat logs.
+The game's own logs are not live:
+
+- Deaths and zone changes come from the combat log within about 5 minutes. The game writes it in batches about that often.
+- Loot, money, XP and quests come from the chat log after logout, or in late batches. The game holds the chat log in memory until about 48 KB of chat builds up. A `/reload` does not write it.
+- Level-ups come from the Rook WoW add-on's saved data at the next `/reload` or logout. Rook can also read the level from the screenshot it gets with each request.
+
+`wowhelp-setup` shows each log's size and when the game last wrote it.
 
 ## Recommended add-ons
 
@@ -76,13 +82,17 @@ A Rook build with plugin hold support waits to give routine updates while you ar
 
 ## Live events
 
-A Rook build with plugin event support speaks up on its own when you enter a new zone, reach a new level or die. It reads these only from the two logs, never from what players say:
+A Rook build with plugin event support speaks up on its own when you enter a new zone, reach a new level or die. It reads zones and deaths from the combat log, and level-ups from the Rook WoW add-on's saved data. It never reads what players say:
 
 - **A new zone** gets one gold-making tip for that zone and a line on your quests there. Rook keeps a small notebook of the tips it gave each character, so a tip never repeats.
-- **A level-up** gets one line.
+- **A level-up** gets one line, after the next `/reload` or logout.
 - **A death** gets what killed you, in one sentence.
 
-Fights get no running commentary. Rook drops an event that waited more than 30 seconds, such as through a long fight or a call. A channel rejoin in the same zone is no zone change, and a zone you left less than 10 minutes ago is not told again.
+Fights get no running commentary. Each event carries the time it happened, and Rook says how long ago that was. Rook drops an event older than 30 seconds. The combat log comes in batches about 5 minutes apart, so many zone changes and deaths are too old by the time Rook reads them, and Rook stays quiet. Only the zone you end a batch in is told, and a zone you left less than 10 minutes ago is not told again.
+
+### Optional chat log flush
+
+The Rook WoW add-on tries to make the game write the chat log sooner. On a level-up, a new zone, closed loot or a quest turn-in, it turns chat logging off and on again. It does this at most once a minute, and only when the chat log is on already. It never turns logging on by itself. It is on by default. Type `/rw flush` to turn it off or on.
 
 An older Rook ignores this. Its plugin check names the new field, and the rest of the plugin runs as normal.
 

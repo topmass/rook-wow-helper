@@ -1,8 +1,11 @@
-"""Live game events for Rook from the game's own two logs: a zone change, a level-up, and the player's death.
+"""Game events for Rook: a zone change and the player's death from the combat log, and a level-up from the Rook WoW
+add-on's saved data.
 
 relay.py wowhelp-events prints one JSON line for each, {"text": ..., "shot": true or false, "seen": unix time}, and
-Rook speaks it as a turn. Only the notices that rwh_logs.chat_notice and rwh_logs.my_death allow pass, so nothing a
-player says reaches Rook. Fights get no events of their own.
+Rook speaks it as a turn. seen is when the event happened. The game writes the combat log in batches about every 5
+minutes, so an event can be minutes old when it is read, and Rook drops one that is too old. Only the lines that
+rwh_logs.zone_change and rwh_logs.my_death allow pass, so nothing a player says reaches Rook. Fights get no events
+of their own.
 
 The tip notebook keeps the zone tips Rook gave each character, so a tip never repeats. It lives in the plugin's own
 folder under Rook's state folder.
@@ -14,6 +17,7 @@ import signal
 import sys
 import time
 
+import rwh_game as game
 import rwh_logs as logs
 
 POLL = 1  # Seconds between looks at the logs, as Rook's own game watcher.
@@ -59,44 +63,57 @@ def save_tip(character, zone, tip):
 
 
 class Watcher:
-    """The two logs, read from their ends. who() names the character played now."""
+    """The combat log, read from its end, and the Rook WoW add-on's saved file. who() names the character played
+    now."""
 
     def __init__(self, logs_dir, who):
-        self.chat, self.combat = logs.Follow(logs_dir, "WoWChatLog"), logs.Follow(logs_dir, "WoWCombatLog")
-        self.who, self.zone, self.level, self.left = who, None, None, {}  # left: zone -> when the player left it.
+        self.combat, self.game = logs.Follow(logs_dir, "WoWCombatLog"), logs_dir.parent
+        self.who, self.zone, self.left = who, None, {}  # left: zone -> when the player left it.
+        self.saved, self.levels = None, {}  # The saved file's mtime at the last look, and each character's level.
 
     def poll(self, now=None):
-        """The events in the lines written since the last look."""
+        """The events in the lines written since the last look, and a level-up in a new save."""
         now = time.time() if now is None else now
+        zones, died, newest, start = [], False, None, False
+        for line in self.combat.lines():
+            found = logs.stamp(line)
+            newest = found[0] if found else newest
+            if logs.my_death(line):
+                died = True
+            elif change := logs.zone_change(line):
+                zones.append((*change, start))
+            start = "COMBAT_LOG_VERSION," in line  # The log's start writes the header, then the zone it starts in.
         events = []
-        for line in self.chat.lines():
-            notice = logs.chat_notice(line)
-            if not notice:
-                continue
-            if notice[0] == "level":
-                if notice[1] != self.level:
-                    self.level = notice[1]
-                    events.append(self.event(f"The player just reached level {notice[1]}. Say one short line "
-                                             "about it.", False, now))
-                continue
-            _, zone, changed = notice
-            if zone == self.zone:  # A rejoin, or the LocalDefense line of the same change.
-                continue
-            if self.zone:
-                self.left[self.zone] = now
-            self.zone = zone
-            if changed and now - self.left.get(zone, -ZONE_REPEAT) >= ZONE_REPEAT:
-                events.append(self.zone_event(zone, now))
-        if [line for line in self.combat.lines() if logs.my_death(line)]:  # One death is one turn.
+        if zones:
+            try:
+                offset = logs.clock_offset(self.combat.path, newest)
+            except OSError:
+                offset = 0
+            told = None
+            for when, zone, at_start in zones:
+                at = min(now, when.timestamp() + offset)
+                if zone == self.zone:
+                    continue
+                if self.zone:
+                    self.left[self.zone] = at
+                self.zone = zone
+                if not at_start and at - self.left.get(zone, -ZONE_REPEAT) >= ZONE_REPEAT:
+                    told = (zone, at)
+            if told and told[0] == self.zone:  # Only the zone a batch ends in is told: one turn at most.
+                events.append(self.zone_event(*told, now))
+        if died:  # One death is one turn.
             events.append(self.death_event(now))
+        if level := self.level_event(now):
+            events.append(level)
         return events
 
-    def zone_event(self, zone, now):
+    def zone_event(self, zone, seen, now):
         given = tips(self.who(), zone)
         before = f", and not one you gave before: {' '.join(given)}" if given else ""
-        return self.event(f"The player just entered {zone}. Give one short gold-making tip that fits {zone}{before}. "
+        return self.event(f"The player entered {zone} {game.age(now - seen)}. Give one short gold-making tip that "
+                          f"fits {zone}{before}. "
                           f'Run relay.py wowhelp-quest --tip "{zone}" "<your tip>" once: it saves the tip and lists '
-                          "their quests. Then add one line on a quest here, if one fits.", True, now)
+                          "their quests. Then add one line on a quest here, if one fits.", True, seen)
 
     def death_event(self, now):
         try:
@@ -108,11 +125,33 @@ class Watcher:
                else " The combat log shows no hit before it.")
         # seen is when the player died, so Rook drops a death that was old when it was read.
         seen = min(now, death["at"]) if death else now
-        return self.event(f"The player just died.{how} Say what killed them in one sentence.", False, seen)
+        return self.event(f"The player died {game.age(now - seen)}.{how} Say what killed them in one sentence.",
+                          False, seen)
+
+    def level_event(self, now):
+        """A level-up between two saves of the Rook WoW add-on, which saves at /reload and logout. The first look
+        only notes each level. seen is the time of the newer save."""
+        path = game.account_file(self.game, "RookWoW")
+        mtime = game._mtime(path) if path else None
+        if mtime == self.saved:
+            return None
+        self.saved = mtime
+        data, _ = game.rookwow(self.game) if path else (None, None)
+        char = ((data or {}).get("chars") or {}).get((data or {}).get("current"))
+        if not isinstance(char, dict) or not isinstance(char.get("level"), int):
+            return None
+        key, level = data["current"], char["level"]
+        old, self.levels[key] = self.levels.get(key), level
+        saved = char["saved"] if isinstance(char.get("saved"), (int, float)) else now
+        if not isinstance(old, int) or level <= old:
+            return None
+        seen = min(now, saved)
+        return self.event(f"The game's save {game.age(now - seen)} shows the player at level {level}, up from {old} at "
+                          "the save before. Say one short line about it.", False, seen)
 
     @staticmethod
-    def event(text, shot, now):
-        return {"text": text, "shot": shot, "seen": round(now)}
+    def event(text, shot, seen):
+        return {"text": text, "shot": shot, "seen": round(seen)}
 
 
 def run(logs_dir, who, out=sys.stdout):

@@ -1,5 +1,6 @@
 """install.sh end to end, in scratch folders: install, Rook's own plugin list and check, every command through
 Rook's relay.py, then uninstall and show nothing is left. ROOK_CHECKOUT names the Rook checkout to test against."""
+from datetime import datetime
 import json
 import os
 import shutil
@@ -98,13 +99,13 @@ class Install(unittest.TestCase):
         events = subprocess.Popen([PYTHON, str(RELAY), "wowhelp-events"], env=self.env, stdout=subprocess.PIPE,
                                   text=True)
         time.sleep(2)
-        with open(Path(self.env["ROOK_WOW_DIR"], "Logs/WoWChatLog.txt"), "a") as out:
-            out.write("11/26 14:00:00.000  Changed Channel: [1. General - Westfall]\n")
+        with open(Path(self.env["ROOK_WOW_DIR"], "Logs/WoWCombatLog.txt"), "a") as out:
+            out.write(datetime.now().strftime("%m/%d/%Y %H:%M:%S.0000") + '  ZONE_CHANGE,1,"Westfall",0\n')
         time.sleep(2)
         events.terminate()
         line, _ = events.communicate(timeout=10)
         self.assertEqual(events.returncode, 0)
-        self.assertTrue(json.loads(line)["text"].startswith("The player just entered Westfall."), line)
+        self.assertRegex(json.loads(line)["text"], r"^The player entered Westfall \d+ seconds ago\. ")
         code, out = self.relay("wowhelp-quest", "--tip", "Westfall", "Sell the Linen Cloth.")
         self.assertIn("Quest log", out)
         self.assertTrue((self.base / "state/rook/plugins/rook-wow-helper/tips.json").is_file())

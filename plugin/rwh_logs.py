@@ -298,34 +298,23 @@ def _rewarded(after, when):
 
 # Live events -----------------------------------------------------------------------------------------------------
 
-_OPEN, _CLOSE = r"(?:\|c[0-9a-fA-F]{8})?(?:\|H[^|]{0,60}\|h)?", r"(?:\|h)?(?:\|r)?"  # A link's codes, if kept.
-# The game's own notices. A player's emote starts with a one-word name, so it cannot write the comma after
-# "Congratulations". A player named Changed could emote a channel line, but only a zone name of ZONES passes.
-_CHANNEL = re.compile(rf"(?P<verb>Changed|Joined) Channel: {_OPEN}\[\d+\. (?:General|LocalDefense) - "
-                      rf"(?P<zone>[A-Za-z' -]{{1,40}})\]{_CLOSE}")
-_LEVEL = re.compile(rf"Congratulations, you have reached (?:level (?P<level>\d{{1,3}})|"
-                    rf"{_OPEN}\[Level (?P<linked>\d{{1,3}})\]{_CLOSE})!")
-# The zones with a General channel. Only these names pass, so no other text of a channel line reaches Rook.
-ZONES = frozenset((
-    "Alterac Mountains", "Arathi Highlands", "Badlands", "Blasted Lands", "Burning Steppes", "Deadwind Pass",
-    "Dun Morogh", "Duskwood", "Eastern Plaguelands", "Elwynn Forest", "Hillsbrad Foothills", "Ironforge", "Loch Modan",
-    "Redridge Mountains", "Searing Gorge", "Silverpine Forest", "Stormwind City", "Stranglethorn Vale",
-    "Swamp of Sorrows", "The Hinterlands", "Tirisfal Glades", "Undercity", "Western Plaguelands", "Westfall",
-    "Wetlands", "Ashenvale", "Azshara", "Darkshore", "Darnassus", "Desolace", "Durotar", "Dustwallow Marsh", "Felwood", "Feralas",
-    "Moonglade", "Mulgore", "Orgrimmar", "Silithus", "Stonetalon Mountains", "Tanaris", "Teldrassil", "The Barrens",
-    "Thousand Needles", "Thunder Bluff", "Un'Goro Crater", "Winterspring"))
-FOLLOW_MAX = 1024 * 1024  # Bytes one look reads. More than that waiting means old lines, such as after a sleep.
+# A zone name as the game writes it in a ZONE_CHANGE line. Only such a name passes, so no other text reaches Rook.
+_ZONE_NAME = re.compile(r"[A-Za-z0-9' :,-]{1,60}")
+FOLLOW_MAX = 1024 * 1024  # Bytes one read takes. A larger batch is read in several, so no line is lost.
 
 
-def chat_notice(line):
-    """("zone", name, changed) for a General or LocalDefense channel notice in a zone of ZONES, ("level", n) for a
-    level-up, or None. changed is False for a join, which the game writes at login."""
-    found = stamp(line)
-    body = found[1].strip() if found else ""
-    if (match := _CHANNEL.fullmatch(body)) and match["zone"] in ZONES:
-        return "zone", match["zone"], match["verb"] == "Changed"
-    if match := _LEVEL.fullmatch(body):
-        return "level", int(match["level"] or match["linked"])
+def zone_change(line):
+    """(stamp, zone name) when a combat log line is a ZONE_CHANGE, else None. The game writes one at each zone
+    change and one with the header when the log starts, such as ZONE_CHANGE,1,"The Barrens",0."""
+    row = "ZONE_CHANGE" in line and stamp(line)
+    if not row:
+        return None
+    try:
+        fields = next(csv.reader([row[1]]))
+    except (csv.Error, StopIteration):
+        return None
+    if len(fields) >= 3 and fields[0] == "ZONE_CHANGE" and _ZONE_NAME.fullmatch(fields[2]):
+        return row[0], fields[2]
     return None
 
 
@@ -338,7 +327,8 @@ def my_death(line):
 class Follow:
     """The new complete lines of the newest stem log in logs_dir, from its end at the first look. A missing log
     waits. A log that comes back, or is new or shorter, such as after the player deleted it or the game started a
-    new timestamped one, is read from its start. path is the log read last."""
+    new timestamped one, is read from its start. path is the log read last. lines() reads all that is new, in reads
+    of FOLLOW_MAX bytes, and yields each line as it goes, so a big batch costs little memory and loses no line."""
 
     def __init__(self, logs_dir, stem):
         self.logs_dir, self.stem, self.path, self.key, self.offset, self.rest = logs_dir, stem, None, None, None, b""
@@ -351,23 +341,18 @@ class Follow:
             info = None
         if info is None:
             self.key, self.offset, self.rest = None, 0, b""
-            return []
+            return
         key = (info.st_dev, info.st_ino)
         if self.offset is None:
             self.key, self.offset = key, info.st_size
         elif key != self.key or info.st_size < self.offset:
             self.key, self.offset, self.rest = key, 0, b""
-        if info.st_size == self.offset:
-            return []
-        start = max(self.offset, info.st_size - FOLLOW_MAX)
         try:
             with open(self.path, "rb") as handle:
-                handle.seek(start)
-                data = handle.read(info.st_size - start)
+                handle.seek(self.offset)
+                while self.offset < info.st_size and (data := handle.read(min(FOLLOW_MAX, info.st_size - self.offset))):
+                    self.offset += len(data)
+                    *whole, self.rest = (self.rest + data).split(b"\n")
+                    yield from (line.decode("utf-8", "replace").rstrip("\r") for line in whole)
         except OSError:
-            return []
-        skipped, self.offset = start > self.offset, start + len(data)
-        if skipped:  # Its first line is partial.
-            self.rest, data = b"", data.partition(b"\n")[2]
-        *whole, self.rest = (self.rest + data).split(b"\n")
-        return [line.decode("utf-8", "replace").rstrip("\r") for line in whole]
+            return
