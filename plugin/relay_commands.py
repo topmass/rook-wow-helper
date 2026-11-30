@@ -241,9 +241,9 @@ def data(argv):
             print(f"{plan['profession']}: {plan['skill']}, planned to {plan['target']}.")
             if plan["steps"]:
                 print("Next crafts: " + "; ".join(f"{recipe} {low} to {high}" if low is not None and high else
-                                                  str(recipe) for recipe, low, high in plan["steps"][:3]) + ".")
+                                                  str(recipe) for recipe, low, high in plan["steps"]) + ".")
             print("Still to buy: " + (", ".join(f"{count} x {item} (you hold {need - count} of {need})"
-                                                for item, count, need in plan["buy"][:8]) or "nothing") + ".")
+                                                for item, count, need in plan["buy"]) or "nothing") + ".")
             if plan["craft"]:
                 print("Craft on the way: " + ", ".join(f"{count} x {item}" for item, count in plan["craft"]) + ".")
         return print("Profession Planner: " + _saved_note(ago))

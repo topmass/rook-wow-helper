@@ -140,8 +140,11 @@ class ProfessionPlan(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines()[:5], [
             "Tailoring: 82, planned to 150.",
-            "Next crafts: Soft Gloves 80 to 95; Soft Vest 95 to 110.",
-            "Still to buy: 45 x Soft Weave (you hold 15 of 60), 8 x Spool of Thread (you hold 0 of 8).",
+            "Next crafts: Soft Gloves 80 to 95; Soft Vest 95 to 110; Soft Cloak 110 to 125; Soft Robe 125 to 140.",
+            "Still to buy: 45 x Soft Weave (you hold 15 of 60), "
+            + ", ".join(f"{count} x item {item} (you hold 0 of {count})" for item, count in
+                        zip(range(900010, 900017), range(20, 13, -1)))
+            + ", 8 x Spool of Thread (you hold 0 of 8).",
             "Craft on the way: 6 x Bolt of Soft Weave.",
             "Cooking: 40, planned to 75."])
         self.assertIn("Next crafts: Spiced Stew 35 to 55.\nStill to buy: 10 x item 900009 (you hold 0 of 10).\n", out)
