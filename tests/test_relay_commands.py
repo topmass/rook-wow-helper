@@ -117,7 +117,8 @@ class CombatLogName(unittest.TestCase):
                       self.run_command("wowhelp-setup")[1])
         (self.logs / "WoWCombatLog-113026_173202.txt").unlink()
         self.assertEqual(self.run_command("wowhelp-death"),
-                         ("The combat log is off. Type /combatlog in the game, and it records from then on.", ""))
+                         ("The combat log is off. Type /combatlog in the game, and it records until the game closes. "
+                          "The Rook WoW add-on turns it on at each login.", ""))
         self.assertIn("WoWCombatLog.txt: off: type /combatlog", self.run_command("wowhelp-setup")[1])
         self.assertEqual(self.run_command("wowhelp-combat"), (1, "Not in combat.\n"))
 
@@ -228,15 +229,19 @@ class SeenOnScreen(unittest.TestCase):
         _, out = self.run_command("wowhelp-data", ["seen"])
         self.assertRegex(out, r"^Seen on screen for Echo Five: (level 24|zone Stonetalon Mountains) \(\d seconds? ago\); ")
         self.assertIn("Stonetalon Mountains", self.run_command("wowhelp-quest", [])[1])
+        self.assertIn("Seen on screen for Echo Five", self.run_command("wowhelp-data", ["professions-plan"])[1])
+        with mock.patch.dict(os.environ, {"ROOK_WOW_DIR": str(self.scratch / "nowhere")}):  # No game folder.
+            self.assertIn("Seen on screen", self.run_command("wowhelp-data", ["seen"])[1])
         # Another character named on screen becomes the one shown, as the one noted last.
         self.run_command("wowhelp-note", ["name", "Delta Four", "level", "9"])
         self.assertIn("Seen on screen for Delta Four: level 9 ", self.run_command("wowhelp-data", ["seen"])[1])
         path = relay_commands.events_mod.seen_path()
         self.assertTrue(path.is_relative_to(self.scratch / "state/rook/plugins/rook-wow-helper"))
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-        for bad in ([], ["level"], ["level", " "], ["name", "Delta Four"]):
+        for bad in ([], ["level"], ["level", " "], ["name", "Delta Four"], ["name", " ", "level", "9"]):
             self.assertTrue(str(self.run_command("wowhelp-note", bad)[0]).startswith("Usage: "), bad)
-        path.write_text('{"Echo Five": "damaged", "Delta Four": {"level": {"value": 9}}}')  # Damaged: nothing to show.
+        path.write_text('{"Echo Five": "damaged", "Delta Four": {"level": {"value": 9}, "zone": {"value": "X", '
+                        '"seen": true}, "pet": {"value": "Y", "seen": 1e309}}}')  # Damaged: nothing to show.
         self.assertEqual(self.run_command("wowhelp-data", ["seen"]), (0, "Nothing seen on screen yet.\n"))
         self.run_command("wowhelp-note", ["level", "25"])
         self.assertIn("Seen on screen for Echo Five: level 25 ", self.run_command("wowhelp-data", ["seen"])[1])

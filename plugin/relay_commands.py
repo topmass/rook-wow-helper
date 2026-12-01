@@ -105,7 +105,8 @@ def setup(argv):
 def death(argv):
     path = logs.newest(_game() / "Logs", "WoWCombatLog")
     if not path:
-        sys.exit("The combat log is off. Type /combatlog in the game, and it records from then on.")
+        sys.exit("The combat log is off. Type /combatlog in the game, and it records until the game closes. "
+                 "The Rook WoW add-on turns it on at each login.")
     found = logs.last_death(path)
     if not found:
         return print("The combat log holds no death of yours.")
@@ -132,7 +133,8 @@ def loot(argv):
     game = _game()
     path = logs.newest(game / "Logs", "WoWChatLog")
     if not path:
-        sys.exit("The chat log is off. Type /chatlog in the game, and it records from then on.")
+        sys.exit("The chat log is off. Type /chatlog in the game, and it records until the game closes. "
+                 "The Rook WoW add-on turns it on at each login.")
     events = logs.chat_events(path, since=datetime.now() - timedelta(minutes=minutes))
     if not events:
         return print(f"Nothing looted or earned in the last {minutes} minutes of the chat log.")
@@ -196,8 +198,10 @@ def note(argv):
     if not argv or len(argv) % 2:
         sys.exit(usage)
     fields = {argv[i].strip().lower(): " ".join(argv[i + 1].split()) for i in range(0, len(argv), 2)}
+    if not all(fields) or not all(fields.values()):
+        sys.exit(usage)
     name = fields.pop("name", None) or game_mod.current_character(_game())
-    if not fields or not all(fields) or not all(fields.values()):
+    if not fields:
         sys.exit(usage)
     if not name:
         sys.exit("I don't know which character this is. Add: name NAME.")
@@ -260,6 +264,14 @@ def _lines(entries, empty):
 
 
 def data(argv):
+    if argv[:1] == ["seen"]:
+        return print(_seen_line() or "Nothing seen on screen yet.")
+    _data(argv)
+    if seen := _seen_line():
+        print(seen)
+
+
+def _data(argv):
     game = _game()
     part = argv[0] if argv else ""
     if part == "peek" and len(argv) >= 2:
@@ -292,8 +304,6 @@ def data(argv):
             if plan["craft"]:
                 print("Craft on the way: " + ", ".join(f"{count} x {item}" for item, count in plan["craft"]) + ".")
         return print("Profession Planner: " + _saved_note(ago))
-    if part == "seen":
-        return print(_seen_line() or "Nothing seen on screen yet.")
     char, ago = _rook_char(game)
     if not char:
         sys.exit("The Rook WoW add-on has no saved data yet. wowhelp-setup get rookwow installs it; "
@@ -334,8 +344,6 @@ def data(argv):
     else:
         sys.exit("Usage: relay.py wowhelp-data gear|bags|bank|mail|professions|professions-plan|hearth|flights|items|seen|find WORDS|peek ADDON [KEY...]")
     print(note)
-    if seen := _seen_line():
-        print(seen)
 
 
 def combat(argv):

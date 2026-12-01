@@ -14,6 +14,7 @@ read on the game's screen, such as the level, between saves. Both live in the pl
 folder.
 """
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -69,7 +70,8 @@ def latest_seen():
     for name, fields in _read(seen_path()).items():
         if isinstance(fields, dict):
             rows[name] = {field: (got["value"], got["seen"]) for field, got in fields.items() if isinstance(got, dict)
-                          and isinstance(got.get("value"), str) and isinstance(got.get("seen"), (int, float))}
+                          and isinstance(got.get("value"), str) and type(got.get("seen")) in (int, float)
+                          and math.isfinite(got["seen"])}
     rows = {name: fields for name, fields in rows.items() if fields}
     if not rows:
         return None, {}
@@ -82,7 +84,7 @@ def save_seen(character, fields, now=None):
     data = _read(seen_path())
     entry = data.get(character) if isinstance(data.get(character), dict) else {}  # A damaged entry starts over.
     for field, value in fields.items():
-        entry[field] = {"value": value, "seen": now or time.time()}
+        entry[field] = {"value": value, "seen": time.time() if now is None else now}
     data[character] = entry
     _write(seen_path(), data)
 
