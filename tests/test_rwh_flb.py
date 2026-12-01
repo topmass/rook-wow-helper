@@ -26,7 +26,7 @@ CreateFrame("Frame"):SetScript("OnEvent", function(_, event) if event == "ADDON_
 # Made-up items, each scoring its `score`, and just enough of the add-on's functions to rank them.
 SCORING = '''local _, ns = ...
 ns.Classes = { { id = 3, file = "HUNTER", name = "Hunter" } }
-ns.Races = { { id = 8, name = "Troll", faction = "Horde" } }
+ns.Races = { { id = 8, name = "Troll", faction = "Horde" }, { id = 2, name = "Orc", faction = "Horde" } }
 ns.SlotGroups = { { key = "head", label = "Head", inv = { [1] = true }, equip = { 1 } },
                   { key = "neck", label = "Neck", inv = { [2] = true }, equip = { 2 } } }
 ns.WeaponSetups = { twohand = { label = "Two-hander" }, dualwield = { label = "Dual wield" } }
@@ -185,6 +185,9 @@ class Upgrades(unittest.TestCase):
         prefs("setup", "-")
         self.assertIn("scores for Spec beastmastery with a two-hander.", self.upgrades()[1])
         self.assertTrue(prefs("spec").startswith("Usage: "))
+        # A race the player says wins over the one the add-on saved.
+        prefs("race", "Orc")
+        self.assertIn("a level 24 Orc Hunter", self.upgrades()[1])
 
     def test_what_is_missing_is_said(self):
         self.assertEqual(self.upgrades("--equipped", "Hat=1")[0], 2)

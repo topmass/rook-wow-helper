@@ -17,7 +17,7 @@ if [ "${1:-}" = "--uninstall" ]; then
 	if [ -d "$TARGET" ]; then
 		rm -r "$TARGET"
 	fi
-	NOTEBOOK="${XDG_STATE_HOME:-$HOME/.local/state}/rook/plugins/$ID"  # The zone tips already given.
+	NOTEBOOK="${XDG_STATE_HOME:-$HOME/.local/state}/rook/plugins/$ID"  # What Rook noted and was told about each character.
 	if [ -d "$NOTEBOOK" ]; then
 		rm -r "$NOTEBOOK"
 	fi

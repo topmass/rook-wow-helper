@@ -54,6 +54,7 @@ function CreateFrame()
     return frame
 end
 function GetLocale() return "enUS" end
+print = function() end  -- Only the JSON answer goes to stdout.
 local who = {}
 function UnitClass() return who.className, who.classFile, who.classId end
 function UnitRace() return who.raceName, who.raceFile, who.raceId end
@@ -169,7 +170,7 @@ for _, g in ipairs(ns.SlotGroups) do
     if bucket and (#req.slots == 0 or slots[g.key]) then
         local worn, wornIds, base = {}, {}, nil
         for _, w in ipairs(gear[g.key] or {}) do
-            local saved = req.equipped[w.invSlot]
+            local saved = w.invSlot and req.equipped[w.invSlot] or {}
             worn[#worn + 1] = { id = w.id, name = (not w.item and saved.name) or ns.WornItemName(w), score = w.score,
                                 known = w.item ~= nil, unknownSuffix = saved.unknownSuffix }
             wornIds[w.id] = true
@@ -178,7 +179,9 @@ for _, g in ipairs(ns.SlotGroups) do
         if #worn < (g.slots or 1) then base = 0 end
         if g.key == "mainhand" and not ranked.offhand then -- (a two-hander replaces an off hand worn too)
             for _, w in ipairs(gear.offhand or {}) do
-                worn[#worn + 1] = { id = w.id, name = ns.WornItemName(w), score = w.score, known = w.item ~= nil }
+                local saved = w.invSlot and req.equipped[w.invSlot] or {}
+                worn[#worn + 1] = { id = w.id, name = (not w.item and saved.name) or ns.WornItemName(w), score = w.score,
+                                    known = w.item ~= nil, unknownSuffix = saved.unknownSuffix }
                 base = base + (w.score or 0)
             end
         end
@@ -189,14 +192,18 @@ for _, g in ipairs(ns.SlotGroups) do
                 if total <= req.limit then upgrades[#upgrades + 1] = Entry(e, e.score - (base or 0)) end
             end
         end
-        local later = {}
+        local later, seen = {}, {}
         local paths = ranked.upcoming and ranked.upcoming[g.key]
         for _, t in ipairs(anySource and { "all" } or req.sources) do
             for _, e in ipairs(paths and paths[t] or {}) do
-                if #later < req.limit and not wornIds[e.id] then later[#later + 1] = Entry(e, e.gain) end
+                if not (wornIds[e.id] or seen[e.id]) then  -- An item with two sources counts once.
+                    seen[e.id] = true
+                    later[#later + 1] = Entry(e, e.gain)
+                end
             end
         end
         table.sort(later, function(a, b) return a.level < b.level end)
+        for i = #later, req.limit + 1, -1 do later[i] = nil end  -- The soonest ones, after the sort.
         out.slots[#out.slots + 1] = { key = g.key, label = ns.GroupLabel(g, p), worn = worn, upgrades = upgrades,
                                       total = total, later = later }
     end

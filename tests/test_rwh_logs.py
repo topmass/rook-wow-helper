@@ -171,18 +171,6 @@ class Version22(unittest.TestCase):
             self.assertEqual(rwh_logs.last_death(self.log)["at"], death.timestamp() - 7 * 3600, later)
 
 
-# A made-up stretch in the layout WoW: Forever writes: the log's start, then a ride from Stonetalon Mountains into
-# The Barrens. ZONE_CHANGE names the zone; MAP_CHANGE names the map shown, which can be the continent.
-FOREVER_ZONES = [
-    "11/30/2026 17:32:02.8510  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,0,BUILD_VERSION,1.60.1,PROJECT_ID,18",
-    '11/30/2026 17:32:02.8510  ZONE_CHANGE,1,"Stonetalon Mountains",0',
-    '11/30/2026 17:32:02.8510  MAP_CHANGE,1442,"Stonetalon Mountains",2916.666504,-339.583313,3245.833252,-1637.4998',
-    '11/30/2026 17:59:18.8390  ZONE_CHANGE,1,"The Barrens",0',
-    '11/30/2026 17:59:18.8400  MAP_CHANGE,1414,"Kalimdor",12799.900391,-11733.299805,17066.599609,-19733.210938',
-    '11/30/2026 18:20:41.1200  ZONE_CHANGE,389,"Ragefire Chasm",1',
-]
-
-
 class Newest(unittest.TestCase):
     def test_timestamped_legacy_and_both(self):
         with tempfile.TemporaryDirectory() as scratch:

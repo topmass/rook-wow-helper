@@ -453,7 +453,11 @@ def flb_rank(game, request):
         why = why.removeprefix(f"{lua}: ")  # (the first line is the error, after the interpreter's name)
         raise FlbError(f"Forever Leveling BiS could not run outside the game ({why}). "
                        "A new version of it may need a helper update.")
-    return json.loads(done.stdout)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        raise FlbError("Forever Leveling BiS gave an answer I could not read. A new version of it may need a "
+                       "helper update.") from None
 
 
 def money(copper):

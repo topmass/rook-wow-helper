@@ -22,9 +22,9 @@ relay.py wowhelp-price ITEM  An item's auction house price by name or item ID: T
 relay.py wowhelp-upgrades [--slot SLOT...] [--source quest|drop|crafted|boe|vendor...] [--ahead N]
                     [--equipped SLOT=ID...]  Gear upgrades per slot for the character played last, by the player's
                     own Forever Leveling BiS, with where to get each and auction house prices for BoE items.
+                    --ahead adds upgrades that open up within N levels. --equipped is gear read from the screen.
 relay.py wowhelp-prefs [FIELD VALUE ...]  Keep what the player says about a character, such as spec beastmastery,
                     setup dualwield or race Troll. Upgrades use it over the add-on's own choice. - clears a field.
-                    --ahead adds upgrades that open up within N levels. --equipped is gear read from the screen.
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1."""
 
 HERE = Path(__file__).resolve().parent
@@ -394,10 +394,12 @@ def _source_text(source):
         chance = f", {source['pct']}% chance" if source.get("pct") else ""
         return f"dungeon drop from {source.get('npc') or 'a monster'}{where}{chance}"
     if kind == "crafted":
-        return f"crafted with {source.get('profession')} {source.get('skill')}"
+        return "crafted" + (f" with {source['profession']}" if source.get("profession") else "") + \
+            (f" {source['skill']}" if source.get("skill") else "")
     if kind in ("vendor", "pvp"):
         cost = f" for {game_mod.money(source['price'])}" if source.get("price") else ""
-        return f"{'PvP vendor' if kind == 'pvp' else 'vendor'} {source.get('npc')}{where}{at}{cost}"
+        seller = f" {source['npc']}" if source.get("npc") else ""
+        return f"{'PvP vendor' if kind == 'pvp' else 'vendor'}{seller}{where}{at}{cost}"
     return "BoE from the auction house" + (f", drops from {source['npc']}{where}" if source.get("npc") else "")
 
 
@@ -416,7 +418,7 @@ def upgrades(argv):
     if "level" in seen and seen["level"][0].isdigit() and seen["level"][1] > time.time() - ago:
         level = int(seen["level"][0])  # The screen is newer than the save.
     told = notes_mod.prefs(name)  # What the player said wins over the add-on's own choice.
-    race = race or told.get("race")
+    race = told.get("race") or race
     if not race and "race" in seen:
         race = seen["race"][0]
     if not race:
