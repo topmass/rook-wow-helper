@@ -1,5 +1,6 @@
 -- Rook WoW: saves what Rook WoW Helper reads, in RookWoWDB. The game writes that file at logout and at /reload.
 -- It only reads the game's normal add-on APIs. It never acts for the player, and it has no combat code.
+-- At each login it turns on the game's own combat and chat logs, which the game forgets, unless /rw logs off.
 local DB_VERSION = 1
 local HEARTHSTONE = 6948
 
@@ -199,6 +200,12 @@ local function snapshot()
     char.hearth, char.quests = hearth(), quests()
 end
 
+-- The game's own /combatlog and /chatlog, turned on with its standard calls when off.
+local function logsOn()
+    if not safe(LoggingCombat) then safe(LoggingCombat, true) end
+    if not safe(LoggingChat) then safe(LoggingChat, true) end
+end
+
 local frame = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
     "PLAYERBANKSLOTS_CHANGED", "MAIL_INBOX_UPDATE", "TAXIMAP_OPENED" }) do
@@ -208,6 +215,7 @@ local atBank = false
 frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         record()
+        if RookWoWDB.logs ~= false then logsOn() end
     elseif event == "PLAYER_LOGOUT" then
         snapshot()
     elseif event == "BANKFRAME_CLOSED" then
@@ -265,6 +273,17 @@ SLASH_ROOKWOW1 = "/rw"
 SlashCmdList.ROOKWOW = function(text)
     local zone, x, y, label = (text or ""):match("^%s*way%s+(.-)%s*([%d.]+)[,%s]+([%d.]+)%s*(.*)$")
     local char = record()
+    local logs = (text or ""):match("^%s*logs%s+(%a+)")
+    if logs == "on" then
+        RookWoWDB.logs = nil
+        logsOn()
+        return print("Rook WoW: combat and chat logs are on, and turn on at each login.")
+    elseif logs == "off" then
+        RookWoWDB.logs = false
+        safe(LoggingCombat, false)
+        safe(LoggingChat, false)
+        return print("Rook WoW: combat and chat logs are off, and stay off at login. /rw logs on turns them back on.")
+    end
     if (text or ""):match("^%s*way%s+clear") then
         safe(C_Map.ClearUserWaypoint)
         char.pins = {}
@@ -279,7 +298,8 @@ SlashCmdList.ROOKWOW = function(text)
         where = " in " .. where
     end
     if not x or not map then
-        return print("Rook WoW saves your data at logout and /reload. /rw way [zone] X Y [label] sets a map pin.")
+        return print("Rook WoW saves your data at logout and /reload. /rw way [zone] X Y [label] sets a map pin. "
+            .. "/rw logs on|off sets the game's logs at login.")
     end
     x, y = tonumber(x), tonumber(y)
     if not (x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100) or not safe(C_Map.CanSetUserWaypointOnMap, map) then

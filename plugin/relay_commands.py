@@ -78,7 +78,8 @@ def setup(argv):
                                        "come late")):
         path = logs.newest(logs_dir, stem)
         if not path:
-            print(f"{stem}.txt: off: type {command} in the game to turn it on.")
+            print(f"{stem}.txt: off: type {command} in the game to turn it on."
+                  + (" The Rook WoW add-on turns it on at each login, unless /rw logs off." if found["rookwow"] else ""))
             continue
         try:
             info = path.stat()

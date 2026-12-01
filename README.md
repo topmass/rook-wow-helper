@@ -22,9 +22,11 @@ The game's own logs are not live:
 
 - Deaths and zone changes come from the combat log within about 5 minutes. The game writes it in batches about that often.
 - Loot, money, XP and quests come from the chat log after logout, or in late batches. The game holds the chat log in memory until about 48 KB of chat builds up. A `/reload` does not write it.
-- Level-ups come from the Rook WoW add-on's saved data at the next `/reload` or logout. Rook can also read the level from the screenshot it gets with each request.
+- Level-ups come from the Rook WoW add-on's saved data at the next `/reload` or logout. The chat log leaves out the game's level-up line, and the combat log has none (tested on WoW: Forever). Rook can also read the level from the screenshot it gets with each request.
 
 The game writes the chat log only after about 48 KB of chat or at logout, and an add-on cannot make it write sooner (tested on WoW: Forever).
+
+The game forgets `/combatlog` and `/chatlog` when it closes. The Rook WoW add-on turns both on at each login, so you type them only once, if ever. `/rw logs off` stops that, and `/rw logs on` brings it back.
 
 `wowhelp-setup` shows each log's size and when the game last wrote it.
 

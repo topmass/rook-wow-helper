@@ -43,6 +43,7 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
    - Chat log off. Say: "Your chat log is off, so I can't see your loot or quests. Type slash chat log once. I only read loot, money, XP and quests from it, never what people say."
    - Chat log on, but empty or old. Say: "Your chat log is on, but the game writes it only at logout, or after a lot of chat. So I see loot and quests late."
    - Game language not English. Say: "Your game is in <language>, and I only read the English chat log, so I can't see your loot or quests. Deaths still work."
+   - With Rook WoW in, both logs turn on at each login. A log still off means the player has not logged in since, or typed `/rw logs off`.
    - In the written part, show `/combatlog` and `/chatlog` as written.
 6. Keep each turn to two or three sentences, and end on the question when there is one.
 

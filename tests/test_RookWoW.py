@@ -60,6 +60,9 @@ function GetInboxHeaderInfo() return nil, nil, "Sender", "Subject", 500, 0, 3, t
 function GetInboxItem() return "Linen Cloth", 2589, nil, 4 end
 function GetInboxItemLink(_, a) if a == 1 then return "|Hitem:2589::::|h[Linen Cloth]|h" end end
 ATTACHMENTS_MAX_RECEIVE = 2
+local logging = {}
+function LoggingCombat(on) if on ~= nil then logging.combat = on end return logging.combat end
+function LoggingChat(on) if on ~= nil then logging.chat = on end return logging.chat end
 
 dofile(arg[1])
 for _, event in ipairs({ "PLAYER_LOGIN", "BANKFRAME_OPENED", "MAIL_INBOX_UPDATE", "TAXIMAP_OPENED" }) do
@@ -90,6 +93,7 @@ end
 io.write("\nRookWoWDB = ")
 write(RookWoWDB)
 io.write("\n-- printed: " .. table.concat(printed, " | ") .. "\n")
+io.write(("-- logs: %s %s\n"):format(tostring(logging.combat), tostring(logging.chat)))
 '''
 
 
@@ -114,6 +118,16 @@ class AddOn(unittest.TestCase):
         self.assertEqual(char["quests"][1]["title"], 'Wanted: "Hogger"')
         self.assertEqual(char["quests"][1]["way"], {"map": 1429, "x": 25.5, "y": 75})
         self.assertEqual(char["pins"][1], {"map": 1429, "x": 40.5, "y": 60, "label": "the camp"})
+        # Both game logs turn on at login, and stay off after /rw logs off, which saves logs = false.
+        self.assertIn("-- logs: true true", done.stdout)
+        off = subprocess.run([lua, "-", str(ADDON)], input="RookWoWDB = { logs = false }\n" + STUB,
+                             capture_output=True, text=True, timeout=30)
+        self.assertIn("-- logs: nil nil", off.stdout)
+        slash = STUB.replace('SlashCmdList.ROOKWOW("way 40.5 60 the camp")',
+                             'SlashCmdList.ROOKWOW("logs off")')
+        off = subprocess.run([lua, "-", str(ADDON)], input=slash, capture_output=True, text=True, timeout=30)
+        self.assertIn("-- logs: false false", off.stdout)
+        self.assertIs(rwh_lua.loads(off.stdout)["RookWoWDB"]["logs"], False)
         # A client with GetProfessions: no English heading is needed, and an unlearned slot is skipped.
         modern = ('function GetProfessions() return nil, 7 end\n'
                   'function GetProfessionInfo(i) if i == 7 then return "Schneiderei", nil, 80, 150 end end\n')
