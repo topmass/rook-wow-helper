@@ -1,7 +1,7 @@
 ---
 name: wow-helper
 description: Help the player with WoW: Forever from data the game writes itself. Use it for add-on setup, what killed them, loot and prices, quests and map pins, and gear, bags, bank, mail, professions, profession plans, Hearthstone and flight paths.
-allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
+allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-note*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
 ---
 
 # WoW Helper
@@ -27,6 +27,17 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
 - `relay.py wowhelp-data professions-plan`: Profession Planner's saved plan: skill now and target, next crafts, and what is still to buy.
 - `relay.py wowhelp-data PART`: gear, bags, bank, mail, professions, hearth, flights, items (every character's counts from TradeSkillMaster), `find WORDS`, or `peek ADDON [KEY...]` for any other add-on's saved data.
 - `relay.py wowhelp-setup`: which add-ons are wired in, which are missing, and each log's size and age.
+- `relay.py wowhelp-data seen`: what you last read on the game's screen, with its age. `wowhelp-quest` and `wowhelp-data` print it too.
+
+## Noting what the screen shows
+
+The saved data is only as new as the last `/reload`, but the screenshot is current. When a screenshot from the player's own request shows something new about their character, keep it with `relay.py wowhelp-note FIELD VALUE ...`.
+
+- Note a new level, a new zone, or a fact worth keeping, such as `level 24 zone "Stonetalon Mountains" pet "Cat, level 22"`.
+- Note only what changed since you last noted it. Skip the call when nothing did.
+- Run it after your answer, or in the same turn as a command you need anyway. Never mention it.
+- Use only the screenshot that came with the request. Never take another one for it.
+- When the screen and the saved data differ, trust the newer one, and say which one you used.
 
 ## Setup
 

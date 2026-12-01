@@ -9,8 +9,9 @@ such as from before the helper started: it sets the state and is never told. Onl
 rwh_logs.zone_change and rwh_logs.my_death allow pass, so nothing a player says reaches Rook. Fights get no events
 of their own.
 
-The tip notebook keeps the zone tips Rook gave each character, so a tip never repeats. It lives in the plugin's own
-folder under Rook's state folder.
+The tip notebook keeps the zone tips Rook gave each character, so a tip never repeats. The seen file keeps what Rook
+read on the game's screen, such as the level, between saves. Both live in the plugin's own folder under Rook's state
+folder.
 """
 import json
 import os
@@ -35,12 +36,52 @@ def notebook_path():
     return Path(state) / "rook/plugins/rook-wow-helper/tips.json"
 
 
-def _notebook():
+def seen_path():
+    return notebook_path().with_name("seen.json")
+
+
+def _read(path):
     try:
-        data = json.loads(notebook_path().read_text())
+        data = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as out:
+        out.write(json.dumps(data, indent=1) + "\n")
+    os.replace(temp, path)
+
+
+def _notebook():
+    return _read(notebook_path())
+
+
+def latest_seen():
+    """The character Rook noted last, and what it saw on screen for them: {field: (value, unix time)}."""
+    rows = {}
+    for name, fields in _read(seen_path()).items():
+        if isinstance(fields, dict):
+            rows[name] = {field: (got["value"], got["seen"]) for field, got in fields.items() if isinstance(got, dict)
+                          and isinstance(got.get("value"), str) and isinstance(got.get("seen"), (int, float))}
+    rows = {name: fields for name, fields in rows.items() if fields}
+    if not rows:
+        return None, {}
+    name = max(rows, key=lambda who: max(when for _, when in rows[who].values()))
+    return name, rows[name]
+
+
+def save_seen(character, fields, now=None):
+    """Keep each field's newest value for the character, as Rook read it on screen."""
+    data = _read(seen_path())
+    entry = data.get(character) if isinstance(data.get(character), dict) else {}  # A damaged entry starts over.
+    for field, value in fields.items():
+        entry[field] = {"value": value, "seen": now or time.time()}
+    data[character] = entry
+    _write(seen_path(), data)
 
 
 def tips(character, zone):
@@ -60,12 +101,7 @@ def save_tip(character, zone, tip):
     if tip in given:
         return
     given.append(tip)
-    path = notebook_path()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
-    with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as out:
-        out.write(json.dumps(data, indent=1) + "\n")
-    os.replace(temp, path)
+    _write(notebook_path(), data)
 
 
 class Watcher:

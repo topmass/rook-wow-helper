@@ -30,6 +30,8 @@ The game forgets `/combatlog` and `/chatlog` when it closes. The Rook WoW add-on
 
 `wowhelp-setup` shows each log's size and when the game last wrote it.
 
+Between saves, Rook notes what it reads on the game's screen during your own requests, such as your level and zone, with `wowhelp-note`. `wowhelp-data seen` shows those notes and their age. They stay in the plugin's folder under Rook's state folder.
+
 ## Recommended add-ons
 
 Setup recommends these, most useful first:

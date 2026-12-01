@@ -14,7 +14,9 @@ relay.py wowhelp-loot [MINUTES]  Loot, money, XP, reputation, skill-ups and ques
 relay.py wowhelp-quest [--tip ZONE TIP]  The quest log, the latest Questie entries, and the saved map pins.
                     --tip first saves a zone tip Rook gave, so it never repeats.
 relay.py wowhelp-data PART  gear, bags, bank, mail, professions, professions-plan, hearth, flights, items,
-                    find WORDS, or peek ADDON [KEY...].
+                    seen, find WORDS, or peek ADDON [KEY...].
+relay.py wowhelp-note FIELD VALUE [FIELD VALUE...]  Keep what Rook read on the game's screen, such as level 24 or
+                    zone Westfall, for the character played. name NAME picks another character.
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
 relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, death or saved level-up."""
 
@@ -181,6 +183,28 @@ def loot(argv):
             print(f"Quest done: {event['quest']}.")
 
 
+def _seen_line():
+    """What Rook last read on the game's screen, newest first, or ''."""
+    name, fields = events_mod.latest_seen()
+    rows = sorted(fields.items(), key=lambda row: -row[1][1])
+    return (f"Seen on screen for {name}: " + "; ".join(f"{field} {value} ({game_mod.age(time.time() - when)})"
+                                                        for field, (value, when) in rows) + ".") if rows else ""
+
+
+def note(argv):
+    usage = 'Usage: relay.py wowhelp-note FIELD VALUE [FIELD VALUE...], such as: level 24 zone "Westfall"'
+    if not argv or len(argv) % 2:
+        sys.exit(usage)
+    fields = {argv[i].strip().lower(): " ".join(argv[i + 1].split()) for i in range(0, len(argv), 2)}
+    name = fields.pop("name", None) or game_mod.current_character(_game())
+    if not fields or not all(fields) or not all(fields.values()):
+        sys.exit(usage)
+    if not name:
+        sys.exit("I don't know which character this is. Add: name NAME.")
+    events_mod.save_seen(name, fields)
+    print(f"Noted for {name}: " + ", ".join(f"{field} {value}" for field, value in fields.items()) + ".")
+
+
 def _rook_char(game):
     data, ago = game_mod.rookwow(game)
     if not data:
@@ -225,6 +249,8 @@ def quest(argv):
             print(f"TomTom pin: {title or 'waypoint'} ({x}, {y}, map {map_id}).")
     if not char:
         print("The Rook WoW add-on would add the quest log with objectives. wowhelp-setup get rookwow installs it.")
+    if seen := _seen_line():
+        print(seen)
 
 
 def _lines(entries, empty):
@@ -266,6 +292,8 @@ def data(argv):
             if plan["craft"]:
                 print("Craft on the way: " + ", ".join(f"{count} x {item}" for item, count in plan["craft"]) + ".")
         return print("Profession Planner: " + _saved_note(ago))
+    if part == "seen":
+        return print(_seen_line() or "Nothing seen on screen yet.")
     char, ago = _rook_char(game)
     if not char:
         sys.exit("The Rook WoW add-on has no saved data yet. wowhelp-setup get rookwow installs it; "
@@ -304,8 +332,10 @@ def data(argv):
                         rows.append(f"{who} {where}: {entry.get('count', 1)} x {entry.get('name')}")
         print("\n".join(rows) or f"No saved item matches {words}.")
     else:
-        sys.exit("Usage: relay.py wowhelp-data gear|bags|bank|mail|professions|professions-plan|hearth|flights|items|find WORDS|peek ADDON [KEY...]")
+        sys.exit("Usage: relay.py wowhelp-data gear|bags|bank|mail|professions|professions-plan|hearth|flights|items|seen|find WORDS|peek ADDON [KEY...]")
     print(note)
+    if seen := _seen_line():
+        print(seen)
 
 
 def combat(argv):
@@ -342,4 +372,4 @@ def _plain(command):
 
 COMMANDS = {name: _plain(command) for name, command in (
     ("wowhelp-setup", setup), ("wowhelp-death", death), ("wowhelp-loot", loot), ("wowhelp-quest", quest),
-    ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events))}
+    ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events), ("wowhelp-note", note))}
