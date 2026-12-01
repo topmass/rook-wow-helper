@@ -137,7 +137,7 @@ class CombatLogName(unittest.TestCase):
                          r"^Echo Five died at 13:00:05 by the game log's own clock, which may be UTC\.\n")
         os.utime(log, (written, written))
         self.assertIn("WoWCombatLog-113026_173202.txt: on, 1 KB, last written on Nov 26. The game writes it about every "
-                      "5 minutes, so deaths and zone changes come within about 5 minutes.\n",
+                      "5 minutes, so a death shows up within about 5 minutes.\n",
                       self.run_command("wowhelp-setup")[1])
         (self.logs / "WoWCombatLog-113026_173202.txt").unlink()
         self.assertEqual(self.run_command("wowhelp-death"),
@@ -156,7 +156,7 @@ class CombatLogName(unittest.TestCase):
         self.assertIn("WoWChatLog.txt: on, but empty. The game writes it only at logout, or after about 48 KB of chat, "
                       "so loot, money, XP and quests come late.\n", out)
         self.assertIn("WoWCombatLog.txt: on, 1.2 MB, last written 40 seconds ago. The game writes it about every 5 "
-                      "minutes, so deaths and zone changes come within about 5 minutes.\n", out)
+                      "minutes, so a death shows up within about 5 minutes.\n", out)
         chat.write_bytes(b"x" * 49_000)
         os.utime(chat, (time.time() - 3 * 3600,) * 2)  # Stale: written three hours ago.
         out = self.run_command("wowhelp-setup")[1]
@@ -259,7 +259,7 @@ class SeenOnScreen(unittest.TestCase):
         # Another character named on screen becomes the one shown, as the one noted last.
         self.run_command("wowhelp-note", ["name", "Delta Four", "level", "9"])
         self.assertIn("Seen on screen for Delta Four: level 9 ", self.run_command("wowhelp-data", ["seen"])[1])
-        path = relay_commands.events_mod.seen_path()
+        path = relay_commands.notes_mod.seen_path()
         self.assertTrue(path.is_relative_to(self.scratch / "state/rook/plugins/rook-wow-helper"))
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         for bad in ([], ["level"], ["level", " "], ["name", "Delta Four"], ["name", " ", "level", "9"]):

@@ -303,28 +303,6 @@ def _rewarded(after, when):
     return False
 
 
-# Live events -----------------------------------------------------------------------------------------------------
-
-# A zone name as the game writes it in a ZONE_CHANGE line. Only such a name passes, so no other text reaches Rook.
-_ZONE_NAME = re.compile(r"[A-Za-z0-9' :,-]{1,60}")
-FOLLOW_MAX = 1024 * 1024  # Bytes one read takes. A larger batch is read in several, so no line is lost.
-
-
-def zone_change(line):
-    """(stamp, zone name) when a combat log line is a ZONE_CHANGE, else None. The game writes one at each zone
-    change and one with the header when the log starts, such as ZONE_CHANGE,1,"The Barrens",0."""
-    row = "ZONE_CHANGE" in line and stamp(line)
-    if not row:
-        return None
-    try:
-        fields = next(csv.reader([row[1]]))
-    except (csv.Error, StopIteration):
-        return None
-    if len(fields) >= 3 and fields[0] == "ZONE_CHANGE" and _ZONE_NAME.fullmatch(fields[2]):
-        return row[0], fields[2]
-    return None
-
-
 def my_realm(path):
     """The realm in the player's own name, Name-Realm-Region, in the combat log's newest lines, or None. Some clients,
     such as WoW: Forever's, give add-ons no realm name, but the log names it."""
@@ -334,39 +312,3 @@ def my_realm(path):
         if row and _me(row["src_flags"]) and row["src"].count("-") >= 2:
             return row["src"].rsplit("-", 2)[1] or None
     return None
-
-
-class Follow:
-    """The new complete lines of the newest stem log in logs_dir, from its end at the first look. A missing log
-    waits. A log that comes back, or is new or shorter, such as after the player deleted it or the game started a
-    new timestamped one, is read from its start. path is the log read last. lines() reads all that is new, in reads
-    of FOLLOW_MAX bytes, and yields each line as it goes, so a big batch costs little memory and loses no line."""
-
-    def __init__(self, logs_dir, stem):
-        self.logs_dir, self.stem, self.path, self.key, self.offset, self.rest = logs_dir, stem, None, None, None, b""
-
-    def lines(self):
-        self.path = newest(self.logs_dir, self.stem)
-        try:
-            info = os.stat(self.path) if self.path else None
-        except OSError:
-            info = None
-        if info is None:
-            self.key, self.offset, self.rest = None, 0, b""
-            return
-        key = (info.st_dev, info.st_ino)
-        if self.offset is None:
-            self.key, self.offset = key, info.st_size
-        elif key != self.key or info.st_size < self.offset:
-            self.key, self.offset, self.rest = key, 0, b""
-        if info.st_size == self.offset:  # Nothing new: an idle look opens nothing.
-            return
-        try:
-            with open(self.path, "rb") as handle:
-                handle.seek(self.offset)
-                while self.offset < info.st_size and (data := handle.read(min(FOLLOW_MAX, info.st_size - self.offset))):
-                    self.offset += len(data)
-                    *whole, self.rest = (self.rest + data).split(b"\n")
-                    yield from (line.decode("utf-8", "replace").rstrip("\r") for line in whole)
-        except OSError:
-            return

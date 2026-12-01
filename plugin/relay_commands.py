@@ -12,8 +12,7 @@ HELP = """relay.py wowhelp-setup [get NAME [ZIP]]  Say which WoW add-ons Rook re
 relay.py wowhelp-death      The player's last death from the combat log: the killing blow and the hits before.
 relay.py wowhelp-loot [MINUTES]  Loot, money, XP, reputation, skill-ups and quests from the chat log, with prices
                     from TradeSkillMaster's public price file first and Auctionator after.
-relay.py wowhelp-quest [--tip ZONE TIP]  The quest log, the latest Questie entries, and the saved map pins.
-                    --tip first saves a zone tip Rook gave, so it never repeats.
+relay.py wowhelp-quest      The quest log, the latest Questie entries, and the saved map pins.
 relay.py wowhelp-data PART  gear, bags, bank, mail, professions, professions-plan, hearth, flights, items,
                     seen, find WORDS, or peek ADDON [KEY...].
 relay.py wowhelp-note FIELD VALUE [FIELD VALUE...]  Keep what Rook read on the game's screen, such as level 24 or
@@ -26,8 +25,7 @@ relay.py wowhelp-upgrades [--slot SLOT...] [--source quest|drop|crafted|boe|vend
 relay.py wowhelp-prefs [FIELD VALUE ...]  Keep what the player says about a character, such as spec beastmastery,
                     setup dualwield or race Troll. Upgrades use it over the add-on's own choice. - clears a field.
                     --ahead adds upgrades that open up within N levels. --equipped is gear read from the screen.
-relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
-relay.py wowhelp-events     Rook runs this itself: one JSON line for each capital city entered or saved level-up."""
+relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1."""
 
 HERE = Path(__file__).resolve().parent
 
@@ -43,7 +41,7 @@ def _load(name):
     return module
 
 
-lua, logs, game_mod, events_mod = _load("rwh_lua"), _load("rwh_logs"), _load("rwh_game"), _load("rwh_events")
+lua, logs, game_mod, notes_mod = _load("rwh_lua"), _load("rwh_logs"), _load("rwh_game"), _load("rwh_notes")
 NO_GAME = ("I could not find WoW: Forever on this computer. Set ROOK_WOW_DIR to its _forever_ folder, "
            "the one that holds Interface and WTF.")
 
@@ -83,7 +81,7 @@ def setup(argv):
             print(f"Missing: {spec['label']} ({key}), for {spec['gives']}. {how}.")
     logs_dir = game / "Logs"
     for stem, command, how in (
-            ("WoWCombatLog", "/combatlog", "about every 5 minutes, so deaths and zone changes come within about 5 "
+            ("WoWCombatLog", "/combatlog", "about every 5 minutes, so a death shows up within about 5 "
                                            "minutes"),
             ("WoWChatLog", "/chatlog", "only at logout, or after about 48 KB of chat, so loot, money, XP and quests "
                                        "come late")):
@@ -196,7 +194,7 @@ def loot(argv):
 
 def _seen_line():
     """What Rook last read on the game's screen, newest first, or ''."""
-    name, fields = events_mod.latest_seen()
+    name, fields = notes_mod.latest_seen()
     rows = sorted(fields.items(), key=lambda row: -row[1][1])
     return (f"Seen on screen for {name}: " + "; ".join(f"{field} {value} ({game_mod.age(time.time() - when)})"
                                                         for field, (value, when) in rows) + ".") if rows else ""
@@ -214,7 +212,7 @@ def note(argv):
         sys.exit(usage)
     if not name:
         sys.exit("I don't know which character this is. Add: name NAME.")
-    events_mod.save_seen(name, fields)
+    notes_mod.save_seen(name, fields)
     print(f"Noted for {name}: " + ", ".join(f"{field} {value}" for field, value in fields.items()) + ".")
 
 
@@ -238,8 +236,8 @@ def prefs(argv):
     if fields.get("setup", "-") not in ("-", *SETUPS):
         sys.exit("setup takes " + ", ".join(SETUPS) + ".")
     if fields:
-        events_mod.save_prefs(name, fields)
-    saved = events_mod.prefs(name)
+        notes_mod.save_prefs(name, fields)
+    saved = notes_mod.prefs(name)
     print(f"{name}, as the player told me: " + ", ".join(f"{field} {value}" for field, value in saved.items()) + "."
           if saved else f"Nothing the player told me is kept for {name}.")
 
@@ -253,12 +251,10 @@ def _rook_char(game):
 
 
 def quest(argv):
-    if argv and (argv[0] != "--tip" or len(argv) != 3):
-        sys.exit('Usage: relay.py wowhelp-quest [--tip ZONE TIP]')
+    if argv:
+        sys.exit("Usage: relay.py wowhelp-quest")
     game = _game()
     name = game_mod.current_character(game)
-    if argv:
-        events_mod.save_tip(name or "", argv[1], argv[2])
     char, ago = _rook_char(game)
     if char:
         quests = lua.as_list(char.get("quests"))
@@ -414,12 +410,12 @@ def upgrades(argv):
         sys.exit("The Rook WoW add-on has no saved data yet, and I need its class, level and gear. "
                  "wowhelp-setup get rookwow installs it; then /reload once in the game.")
     name, _, realm = str(data["current"]).partition("-")
-    seen_name, seen = events_mod.latest_seen()
+    seen_name, seen = notes_mod.latest_seen()
     seen = seen if seen_name and seen_name.lower() == name.lower() else {}
     level, race = char.get("level"), char.get("race")
     if "level" in seen and seen["level"][0].isdigit() and seen["level"][1] > time.time() - ago:
         level = int(seen["level"][0])  # The screen is newer than the save.
-    told = events_mod.prefs(name)  # What the player said wins over the add-on's own choice.
+    told = notes_mod.prefs(name)  # What the player said wins over the add-on's own choice.
     race = race or told.get("race")
     if not race and "race" in seen:
         race = seen["race"][0]
@@ -626,17 +622,6 @@ def combat(argv):
     sys.exit(1)
 
 
-def events(argv):
-    game = game_mod.find_game()
-
-    def who():
-        try:
-            return game_mod.current_character(game) or ""
-        except (OSError, lua.LuaError):
-            return ""
-    events_mod.run(game / "Logs" if game else None, who)
-
-
 def _plain(command):
     """The command, with a missing, locked or broken file ending in one plain sentence instead of a traceback."""
     def run(argv):
@@ -652,5 +637,5 @@ def _plain(command):
 
 COMMANDS = {name: _plain(command) for name, command in (
     ("wowhelp-setup", setup), ("wowhelp-death", death), ("wowhelp-loot", loot), ("wowhelp-quest", quest),
-    ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events), ("wowhelp-note", note),
+    ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-note", note),
     ("wowhelp-price", price), ("wowhelp-upgrades", upgrades), ("wowhelp-prefs", prefs))}

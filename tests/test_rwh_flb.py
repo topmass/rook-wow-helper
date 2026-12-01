@@ -192,7 +192,7 @@ class Upgrades(unittest.TestCase):
         saved.write_text(saved.read_text().replace('["race"] = 8,', ""))
         code, out = self.upgrades()
         self.assertTrue(code.startswith("I don't know this character's race"), code)
-        relay_commands.events_mod.save_seen("Echo", {"race": "troll"})
+        relay_commands.notes_mod.save_seen("Echo", {"race": "troll"})
         self.assertEqual(self.upgrades("--slot", "neck")[0], 0)
         (self.addon / "Scoring.lua").write_text("error('the data changed shape')")
         code, _ = self.upgrades()

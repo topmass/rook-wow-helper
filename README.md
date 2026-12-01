@@ -11,7 +11,7 @@ Rook WoW Helper reads what the game shows you or writes to disk itself, plus one
 - **The game window.** Rook already sees a screenshot of the focused window when you ask.
 - **Add-on saved data.** It reads data from Questie, TomTom, TradeSkillMaster, Auctionator and Profession Planner. It can also look into any other add-on's saved data. The game writes this data at logout and at `/reload`.
 - **Forever Leveling BiS.** It runs your own install of it to rank gear upgrades. See [Gear upgrades](#gear-upgrades).
-- **The combat log.** It reads deaths and zone changes. The game writes it about every 5 minutes.
+- **The combat log.** It reads what killed you, when you ask. The game writes it about every 5 minutes.
 - **The chat log.** It keeps loot, money, XP, reputation, skill-ups and finished quests. It drops everything players say, including whispers. The game writes it only at logout, or after about 48 KB of chat.
 - **TradeSkillMaster's public price file.** It prices your loot. See [Prices](#prices).
 
@@ -21,7 +21,7 @@ Add-on saved data is only as fresh as your last `/reload` or logout. That covers
 
 The game's own logs are not live:
 
-- Deaths and zone changes come from the combat log within about 5 minutes. The game writes it in batches about that often.
+- A death comes into the combat log within about 5 minutes. The game writes it in batches about that often.
 - Loot, money, XP and quests come from the chat log after logout, or in late batches. The game holds the chat log in memory until about 48 KB of chat builds up. A `/reload` does not write it.
 - Level-ups come from the Rook WoW add-on's saved data at the next `/reload` or logout. The chat log leaves out the game's level-up line, and the combat log has none (tested on WoW: Forever). Rook can also read the level from the screenshot it gets with each request.
 
@@ -95,17 +95,9 @@ To remove the helper, run `./install.sh --uninstall`.
 
 A Rook build with plugin hold support waits to give routine updates while you are in a fight. An older Rook ignores this and runs the rest of the plugin as normal.
 
-## Live events
+## Rook answers when you ask
 
-A Rook build with plugin event support speaks up on its own when you enter a capital city or reach a new level. It reads zones from the combat log, and level-ups from the Rook WoW add-on's saved data. It never reads what players say:
-
-- **A capital city**, such as Orgrimmar or Stormwind City, gets one short tip for the visit, such as mail, the auction house, a trainer or the bank, and a line on quests to hand in there. Other zone changes never wake Rook, so questing is not interrupted. Rook keeps a small notebook of the tips it gave each character, so a tip never repeats.
-- **A level-up** gets one line, after the next `/reload` or logout.
-- **A death** never wakes Rook: the log comes minutes late, and you know already. Ask "what killed me" and Rook reads it.
-
-Fights get no running commentary. The combat log comes in batches about 5 minutes apart, so each event says how long ago it happened, such as "3 minutes ago". Rook drops an event it could not speak within 30 seconds of reading it, such as through a call. An event more than 10 minutes old when read is never told, such as one from before Rook started. A city is told only when a batch ends in it, and a city you left less than 10 minutes ago is not told again.
-
-An older Rook ignores this. Its plugin check names the new field, and the rest of the plugin runs as normal.
+Nothing in the game wakes Rook on its own. The game writes its logs minutes late, so a zone change or a death would come after you had moved on. Ask Rook about gear, upgrades, prices, quests, loot, professions, map pins or what killed you, and it reads the newest data then.
 
 ## Licence
 

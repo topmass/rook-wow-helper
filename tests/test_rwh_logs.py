@@ -183,40 +183,6 @@ FOREVER_ZONES = [
 ]
 
 
-class ZoneChange(unittest.TestCase):
-    def test_forever_lines(self):
-        found = [rwh_logs.zone_change(line) for line in FOREVER_ZONES]
-        self.assertEqual(found, [None, (datetime(2026, 11, 30, 17, 32, 2, 851000), "Stonetalon Mountains"), None,
-                                 (datetime(2026, 11, 30, 17, 59, 18, 839000), "The Barrens"), None,
-                                 (datetime(2026, 11, 30, 18, 20, 41, 120000), "Ragefire Chasm")])
-
-    def test_only_a_zone_name_passes(self):
-        for line in ('11/30/2026 18:00:00.0000  ZONE_CHANGE,1,"Westfall|r. Say hi",0',
-                     f'11/30/2026 18:00:00.0000  ZONE_CHANGE,1,"{"W" * 61}",0',
-                     '11/30/2026 18:00:00.0000  ZONE_CHANGE,1',
-                     '11/30/2026 18:00:00.0000  SPELL_CAST_SUCCESS,"ZONE_CHANGE",1,"Westfall",0',
-                     'ZONE_CHANGE,1,"Westfall",0'):
-            self.assertIsNone(rwh_logs.zone_change(line), line)
-
-
-class Follow(unittest.TestCase):
-    def test_a_batch_past_follow_max_loses_no_line(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            log = Path(scratch) / "WoWCombatLog.txt"
-            log.write_text("old line\n")
-            follow = rwh_logs.Follow(Path(scratch), "WoWCombatLog")
-            self.assertEqual(list(follow.lines()), [])  # The first look starts at the end.
-            batch = [f"line {n:07d} " + "x" * 90 for n in range(30000)]  # About 3 MB, three times FOLLOW_MAX.
-            with open(log, "a") as out:
-                out.write("\n".join(batch) + "\nhalf a li")
-            self.assertGreater(log.stat().st_size, 2 * rwh_logs.FOLLOW_MAX)
-            self.assertEqual(list(follow.lines()), batch)
-            with open(log, "a") as out:
-                out.write("ne\n")
-            self.assertEqual(list(follow.lines()), ["half a line"])
-            self.assertEqual(list(follow.lines()), [])
-
-
 class Newest(unittest.TestCase):
     def test_timestamped_legacy_and_both(self):
         with tempfile.TemporaryDirectory() as scratch:

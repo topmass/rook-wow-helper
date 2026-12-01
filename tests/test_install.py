@@ -1,13 +1,11 @@
 """install.sh end to end, in scratch folders: install, Rook's own plugin list and check, every command through
 Rook's relay.py, then uninstall and show nothing is left. ROOK_CHECKOUT names the Rook checkout to test against."""
-from datetime import datetime, timezone
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -95,20 +93,6 @@ class Install(unittest.TestCase):
         self.assertIn("Head: Wolfshead Helm [6070], item level 20", outputs["wowhelp-data gear"][1])
         self.assertIn("Echo Five-Realm One bags: 12 x Linen Cloth", outputs["wowhelp-data find linen"][1])
         self.assertEqual(outputs["wowhelp-combat"], (1, "Not in combat.\n"))
-        # The event command runs through Rook's relay.py for as long as it is kept, and prints each event at once.
-        events = subprocess.Popen([PYTHON, str(RELAY), "wowhelp-events"], env=self.env, stdout=subprocess.PIPE,
-                                  text=True)
-        time.sleep(2)
-        with open(Path(self.env["ROOK_WOW_DIR"], "Logs/WoWCombatLog.txt"), "a") as out:
-            out.write(datetime.now(timezone.utc).strftime("%m/%d/%Y %H:%M:%S.0000") + '  ZONE_CHANGE,1,"Stormwind City",0\n')
-        time.sleep(2)
-        events.terminate()
-        line, _ = events.communicate(timeout=10)
-        self.assertEqual(events.returncode, 0)
-        self.assertRegex(json.loads(line)["text"], r"^The player entered Stormwind City \d+ seconds? ago\. ")
-        code, out = self.relay("wowhelp-quest", "--tip", "Stormwind City", "Sell the Linen Cloth.")
-        self.assertIn("Quest log", out)
-        self.assertTrue((self.base / "state/rook/plugins/rook-wow-helper/tips.json").is_file())
         log = Path(self.env["ROOK_WOW_DIR"], "Logs/WoWCombatLog.txt")
         log.chmod(0)  # A locked log gives one plain sentence.
         self.assertEqual(self.relay("wowhelp-death"), (1, "I could not read WoWCombatLog.txt: permission denied.\n"))
