@@ -88,13 +88,13 @@ A Rook build with plugin hold support waits to give routine updates while you ar
 
 ## Live events
 
-A Rook build with plugin event support speaks up on its own when you enter a new zone, reach a new level or die. It reads zones and deaths from the combat log, and level-ups from the Rook WoW add-on's saved data. It never reads what players say:
+A Rook build with plugin event support speaks up on its own when you enter a capital city, reach a new level or die. It reads zones and deaths from the combat log, and level-ups from the Rook WoW add-on's saved data. It never reads what players say:
 
-- **A new zone** gets one gold-making tip for that zone and a line on your quests there. Rook keeps a small notebook of the tips it gave each character, so a tip never repeats.
+- **A capital city**, such as Orgrimmar or Stormwind City, gets one short tip for the visit, such as mail, the auction house, a trainer or the bank, and a line on quests to hand in there. Other zone changes never wake Rook, so questing is not interrupted. Rook keeps a small notebook of the tips it gave each character, so a tip never repeats.
 - **A level-up** gets one line, after the next `/reload` or logout.
 - **A death** gets what killed you, in one sentence.
 
-Fights get no running commentary. The combat log comes in batches about 5 minutes apart, so each event says how long ago it happened, such as "3 minutes ago". Rook drops an event it could not speak within 30 seconds of reading it, such as through a call. An event more than 10 minutes old when read is never told, such as one from before Rook started. Only the zone you end a batch in is told, and a zone you left less than 10 minutes ago is not told again.
+Fights get no running commentary. The combat log comes in batches about 5 minutes apart, so each event says how long ago it happened, such as "3 minutes ago". Rook drops an event it could not speak within 30 seconds of reading it, such as through a call. An event more than 10 minutes old when read is never told, such as one from before Rook started. A city is told only when a batch ends in it, and a city you left less than 10 minutes ago is not told again.
 
 An older Rook ignores this. Its plugin check names the new field, and the rest of the plugin runs as normal.
 

@@ -68,6 +68,11 @@ class Events(unittest.TestCase):
         self.chat, self.combat = self.logs / "WoWChatLog.txt", self.logs / "WoWCombatLog.txt"
         self.state = mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.scratch / "state")})
         self.state.start()
+        # Every zone counts as a city here, so these tests keep checking when a change is told. test_cities_only
+        # checks the real list.
+        self.cities = mock.patch.object(rwh_events, "CITIES", type("Every", (), {"__contains__": lambda *_: True})())
+        self.cities.start()
+        self.addCleanup(self.cities.stop)
         self.watcher = rwh_events.Watcher(self.logs, lambda: "Echo Five")
         self.assertEqual(self.watcher.poll(), [])  # The old death is not told again.
 
@@ -84,8 +89,8 @@ class Events(unittest.TestCase):
         self.assertEqual(len(events), 1, events)
         self.assertEqual(events[0]["shot"], True)
         self.assertEqual(events[0]["seen"], round(now))
-        self.assertRegex(events[0]["text"], r"^The player entered Westfall 4 minutes ago\. Give one short "
-                                            r"gold-making tip that fits Westfall\. Run relay\.py wowhelp-quest --tip")
+        self.assertRegex(events[0]["text"], r"^The player entered Westfall 4 minutes ago\. Give one short tip for "
+                                            r"this city visit, .+\. Run relay\.py wowhelp-quest --tip")
         self.assertNotIn("just", events[0]["text"])
         batch(self.combat, zone("Westfall", 235))  # The same zone again is no change.
         self.assertEqual(self.watcher.poll(), [])
@@ -108,6 +113,18 @@ class Events(unittest.TestCase):
         batch(self.combat, zone("Duskwood", rwh_events.BACKLOG + 60))
         self.assertEqual(self.watcher.poll(), [])
         self.assertEqual(self.watcher.zone, "Duskwood")
+
+    def test_cities_only(self):
+        # Only a capital wakes Rook. Questing zones are tracked but never told.
+        self.cities.stop()
+        batch(self.combat, zone("Hillsbrad Foothills", 240))
+        self.assertEqual(self.watcher.poll(), [])
+        self.assertEqual(self.watcher.zone, "Hillsbrad Foothills")
+        batch(self.combat, zone("Undercity", 30))
+        self.assertEqual(list(map(entered, self.watcher.poll())), ["Undercity"])
+        batch(self.combat, zone("Tirisfal Glades", 20))
+        self.assertEqual(self.watcher.poll(), [])
+        self.cities.start()
 
     def test_a_batch_along_a_border(self):
         # One batch, as the game writes it: Orgrimmar, then back and forth at the gate, then The Barrens. Only the
@@ -338,13 +355,13 @@ class Events(unittest.TestCase):
             proc = subprocess.Popen([sys.executable, "-c", code, str(self.logs)], env=env, stdout=subprocess.PIPE,
                                     text=True)
             time.sleep(1.5)
-            batch(self.combat, zone("Westfall"))
+            batch(self.combat, zone("Stormwind City"))
             time.sleep(1.5)
             proc.send_signal(signal.SIGTERM)
             out, _ = proc.communicate(timeout=10)
             self.assertEqual(proc.returncode, 0)
             zones = [entered(json.loads(line)) for line in out.splitlines()]
-            self.assertEqual(zones, [] if stand_down == "1" else ["Westfall"], stand_down)
+            self.assertEqual(zones, [] if stand_down == "1" else ["Stormwind City"], stand_down)
             batch(self.combat, zone("Elwynn Forest"))
 
 

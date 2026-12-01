@@ -1,4 +1,4 @@
-"""Game events for Rook: a zone change and the player's death from the combat log, and a level-up from the Rook WoW
+"""Game events for Rook: entering a capital city and the player's death from the combat log, and a level-up from the Rook WoW
 add-on's saved data.
 
 relay.py wowhelp-events prints one JSON line for each, {"text": ..., "shot": true or false, "seen": unix time}, and
@@ -24,6 +24,9 @@ import rwh_game as game
 import rwh_logs as logs
 
 POLL = 1  # Seconds between looks at the logs, as Rook's own game watcher.
+# The capitals, where a short check-in helps: mail, the auction house, trainers, the bank. Any other zone change is
+# tracked but never told, so questing is never interrupted.
+CITIES = frozenset(("Orgrimmar", "Undercity", "Thunder Bluff", "Stormwind City", "Ironforge", "Darnassus"))
 ZONE_REPEAT = 600  # Seconds after leaving a zone before it is told again: a road along a border crosses it.
 # Seconds past which an event is old news. The game writes the combat log about every 5 minutes, so a batch's oldest
 # line is about 5 minutes old; 10 minutes leaves room for one late batch. Older lines come from before the helper
@@ -140,7 +143,8 @@ class Watcher:
                 self.zone = zone
                 if not at_start and now - at <= BACKLOG and at - self.left.get(zone, -ZONE_REPEAT) >= ZONE_REPEAT:
                     told = (zone, at)
-            if told and told[0] == self.zone:  # Only the zone a batch ends in is told: one turn at most.
+            # Only the zone a batch ends in is told, and only a city: one turn at most.
+            if told and told[0] == self.zone and told[0] in CITIES:
                 events.append(self.zone_event(*told, now))
         died_at = min(now, died.timestamp() + offset) if died and offset is not None else None
         if died_at is not None and now - died_at <= BACKLOG:  # One death per batch is one turn.
@@ -165,10 +169,10 @@ class Watcher:
     def zone_event(self, zone, at, now):
         given = tips(self.who(), zone)
         before = f", and not one you gave before: {' '.join(given)}" if given else ""
-        return self.event(f"The player entered {zone} {game.age(now - at)}. Give one short gold-making tip that "
-                          f"fits {zone}{before}. "
+        return self.event(f"The player entered {zone} {game.age(now - at)}. Give one short tip for this city visit, "
+                          f"such as mail, the auction house, a trainer, the bank or a profession{before}. "
                           f'Run relay.py wowhelp-quest --tip "{zone}" "<your tip>" once: it saves the tip and lists '
-                          "their quests. Then add one line on a quest here, if one fits.", True, now)
+                          "their quests. Then add one line on a quest to hand in here, if one fits.", True, now)
 
     def death_event(self, when, at, now):
         """The death stamped when, at its real time at. The killing blow comes from last_death, only when that finds
