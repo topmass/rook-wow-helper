@@ -9,7 +9,8 @@ Ask Rook things like "what killed me", "is this loot worth anything" or "where's
 Rook WoW Helper reads what the game shows you or writes to disk itself, plus one public price file:
 
 - **The game window.** Rook already sees a screenshot of the focused window when you ask.
-- **Add-on saved data.** It reads data from Questie, TomTom, TradeSkillMaster, Auctionator and Profession Planner. It can also look into any other add-on's saved data, such as Forever Leveling BiS. The game writes this data at logout and at `/reload`.
+- **Add-on saved data.** It reads data from Questie, TomTom, TradeSkillMaster, Auctionator and Profession Planner. It can also look into any other add-on's saved data. The game writes this data at logout and at `/reload`.
+- **Forever Leveling BiS.** It runs your own install of it to rank gear upgrades. See [Gear upgrades](#gear-upgrades).
 - **The combat log.** It reads deaths and zone changes. The game writes it about every 5 minutes.
 - **The chat log.** It keeps loot, money, XP, reputation, skill-ups and finished quests. It drops everything players say, including whispers. The game writes it only at logout, or after about 48 KB of chat.
 - **TradeSkillMaster's public price file.** It prices your loot. See [Prices](#prices).
@@ -38,7 +39,7 @@ Setup recommends these, most useful first:
 
 1. **TradeSkillMaster.** Rook prices loot from TSM's public price file, with or without the add-on. The add-on adds item counts for the bags, bank and mail of every character. On Linux the add-on alone shows no prices in the game: that needs TSM's Desktop App, which TSM does not support on Linux.
 2. **Auctionator**, for prices when TSM has none.
-3. **Forever Leveling BiS**, for gear upgrade scores.
+3. **Forever Leveling BiS**, for gear upgrades and where to get them.
 4. **Questie**, for quests and map pins in the game. Rook reads its quest history.
 5. **TomTom**, **Bagnon** and **Syndicator**, for waypoints and every character's items.
 6. **Profession Planner**, for the cheapest way to level a profession. Rook reads its saved plan: your skill and target, the next crafts, and what is still to buy.
@@ -63,6 +64,14 @@ Rook works out the file from your character's realm, and the region from the gam
 The chat log reader knows only the English client's lines. With the game in another language, such as German, it misses loot, money, XP and quests, and the setup says so. The combat log names its events the same way in every language, so "what killed me" still works.
 
 It never sends keys, clicks or chat to the game. It never reads game memory and never automates play. The optional Rook WoW add-on uses only the normal add-on API and has no combat code.
+
+## Gear upgrades
+
+`wowhelp-upgrades` ranks gear upgrades for each slot, for the character you played last. It uses your own install of Forever Leveling BiS: its item data, its stat weights and its scores, for the spec and weapon setup you picked in it. Each upgrade names the quest, dungeon boss, craft or vendor, and BoE items get an auction house price from TradeSkillMaster first and Auctionator after. For an item with random suffixes, the price is the cheapest of any suffix, so check the suffix in the game.
+
+- It needs Forever Leveling BiS installed in the game, and LuaJIT or Lua 5.1 on your computer to run it.
+- Nothing from Forever Leveling BiS ships with this helper. The helper runs the copy you installed, on your own computer.
+- Your gear, class, level and race come from the Rook WoW add-on's save, and your completed quests from Questie.
 
 ## Install
 

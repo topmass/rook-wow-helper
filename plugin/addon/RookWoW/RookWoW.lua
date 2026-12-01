@@ -205,6 +205,7 @@ end
 local function snapshot()
     local char = record()
     char.saved, char.level, char.class = time(), safe(UnitLevel, "player"), safe(UnitClass, "player")
+    char.race = select(3, safe(UnitRace, "player")) -- The race ID, which Forever Leveling BiS's scores need.
     char.zone, char.money = safe(GetZoneText), safe(GetMoney)
     char.gear, char.bags, char.professions = gear(char.gear), containers(bagIds()), professions()
     char.hearth, char.quests = hearth(), quests()

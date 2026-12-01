@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -46,7 +47,8 @@ ADDONS = {
             "page": "https://www.curseforge.com/wow/addons/tradeskill-master"},
     "auctionator": {"label": "Auctionator", "folder": "Auctionator", "gives": "auction house prices",
                     "page": "https://www.curseforge.com/wow/addons/auctionator"},
-    "flb": {"label": "Forever Leveling BiS", "folder": "ForeverLevelingBiS", "gives": "gear upgrade scores",
+    "flb": {"label": "Forever Leveling BiS", "folder": "ForeverLevelingBiS",
+            "gives": "gear upgrades for each slot, with where to get them and auction house prices",
             "page": "https://www.curseforge.com/projects/1719370"},
     "questie": {"label": "Questie", "folder": "Questie", "gives": "your quest history",
                 "page": "https://www.curseforge.com/wow/addons/questie", "github": "Questie/Questie"},
@@ -406,6 +408,52 @@ def _write(path, data):
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+FLB_TIMEOUT = 30  # Seconds. Its ranking takes well under one.
+
+
+class FlbError(Exception):
+    """Forever Leveling BiS could not answer. The message is one plain sentence for the player."""
+
+
+def lua_literal(value):
+    """A value as read by rwh_lua, as Lua source, for a request to rwh_flb.lua."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, (str, bytes)):
+        raw = value.encode() if isinstance(value, str) else value
+        return '"' + "".join(chr(b) if 32 <= b < 127 and b not in (34, 92) else f"\\{b:03d}" for b in raw) + '"'
+    if isinstance(value, dict):
+        return "{" + "".join(f"[{lua_literal(k)}]={lua_literal(v)}," for k, v in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "{" + "".join(f"{lua_literal(v)}," for v in value) + "}"
+    return "nil"
+
+
+def flb_rank(game, request):
+    """Rank gear upgrades with the player's own Forever Leveling BiS install, run by rwh_flb.lua under LuaJIT or Lua
+    5.1. Nothing of the add-on ships with this plugin. Returns the harness's answer, or raises FlbError."""
+    spec = ADDONS["flb"]
+    folder = game / "Interface/AddOns" / spec["folder"]
+    if not any(folder.glob("*.toc")):
+        raise FlbError(f"Forever Leveling BiS is not installed, so I have no upgrade data: get it from {spec['page']}.")
+    lua = shutil.which("luajit") or shutil.which("lua5.1")
+    if not lua:
+        raise FlbError("I need LuaJIT or Lua 5.1 to run Forever Leveling BiS: install the luajit package.")
+    try:
+        done = subprocess.run([lua, str(HERE / "rwh_flb.lua"), str(folder)], input=b"return " + lua_literal(request)
+                              .encode(), capture_output=True, timeout=FLB_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise FlbError(f"Forever Leveling BiS took over {FLB_TIMEOUT} seconds, so I stopped it.") from None
+    if done.returncode:
+        why = (done.stderr.decode(errors="replace").strip().splitlines() or ["no reason given"])[0]
+        why = why.removeprefix(f"{lua}: ")  # (the first line is the error, after the interpreter's name)
+        raise FlbError(f"Forever Leveling BiS could not run outside the game ({why}). "
+                       "A new version of it may need a helper update.")
+    return json.loads(done.stdout)
 
 
 def money(copper):

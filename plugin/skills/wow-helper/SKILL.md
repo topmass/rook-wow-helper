@@ -1,7 +1,7 @@
 ---
 name: wow-helper
 description: Help the player with WoW: Forever from data the game writes itself. Use it for add-on setup, what killed them, loot and prices, quests and map pins, and gear, bags, bank, mail, professions, profession plans, Hearthstone and flight paths.
-allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-note*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-price*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
+allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-note*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-price*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-upgrades*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
 ---
 
 # WoW Helper
@@ -25,6 +25,7 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
 
 - `relay.py wowhelp-death`: the last death, the killing blow and the hits before it.
 - `relay.py wowhelp-price ITEM`: an item's price by name or item ID, from TradeSkillMaster, then Auctionator, then vendors. Use it for "what does this cost" and for auction house upgrades.
+- `relay.py wowhelp-upgrades [--slot SLOT...] [--source quest|drop|crafted|boe|vendor...] [--ahead N] [--equipped SLOT=ID...]`: the best upgrades per slot by the player's own Forever Leveling BiS, with the quest, dungeon boss, craft or auction house price for each.
 - `relay.py wowhelp-loot [MINUTES]`: recent loot with TradeSkillMaster, Auctionator and vendor prices, plus money, XP, skill-ups and quests. 30 minutes by default.
 - `relay.py wowhelp-quest`: the quest log with objectives and next stops, the latest Questie entries, and TomTom or Rook WoW pins.
 - `relay.py wowhelp-data professions-plan`: Profession Planner's saved plan: skill now and target, next crafts, and what is still to buy.
@@ -86,6 +87,13 @@ An event turn comes from the game's own logs or saved data, not from the player.
 - **City.** Only entering a capital city wakes you. Give one short tip for the visit, such as mail, the auction house, a trainer, the bank or a profession, never one the turn lists as given. Run `relay.py wowhelp-quest --tip "CITY" "TIP"` once: it saves the tip and lists the quests. Add one line on a quest to hand in there, if one fits.
 - **Level-up.** It comes from the save at `/reload` or logout. Say one line.
 - **Death.** Say what killed them in one sentence, from the killing blow the turn gives.
+
+## Upgrades
+
+- For "what should I upgrade", "is there a better helm" or an auction house upgrade question, run `relay.py wowhelp-upgrades`. Narrow it with `--slot` and `--source`, such as `--slot head --source boe`.
+- When the screenshot shows gear newer than the save, pass it with `--equipped SLOT=ID`, such as `--equipped Head=4724`.
+- If it says the race is unknown and the screenshot shows it, note it with `relay.py wowhelp-note race NAME`, then run it again.
+- Say the gain, where to get the item and the price. A gain counted from zero, or a suffix to check, needs saying too.
 
 ## Rules
 

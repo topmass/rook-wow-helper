@@ -1,4 +1,5 @@
 """Rook WoW Helper's relay.py commands. Each prints plain lines short enough to speak from, in one call."""
+import argparse
 from datetime import datetime, timedelta
 import importlib.util
 from pathlib import Path
@@ -19,6 +20,10 @@ relay.py wowhelp-note FIELD VALUE [FIELD VALUE...]  Keep what Rook read on the g
                     zone Westfall, for the character played. name NAME picks another character.
 relay.py wowhelp-price ITEM  An item's auction house price by name or item ID: TradeSkillMaster's public price file
                     first, refreshed when it is over 3 hours old, then Auctionator's last scan, then vendors.
+relay.py wowhelp-upgrades [--slot SLOT...] [--source quest|drop|crafted|boe|vendor...] [--ahead N]
+                    [--equipped SLOT=ID...]  Gear upgrades per slot for the character played last, by the player's
+                    own Forever Leveling BiS, with where to get each and auction house prices for BoE items.
+                    --ahead adds upgrades that open up within N levels. --equipped is gear read from the screen.
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
 relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, death or saved level-up."""
 
@@ -317,6 +322,179 @@ def price(argv):
         print("Auctionator prices are from the player's own last scan. " + _saved_note(ago))
 
 
+UPGRADES_SHOWN = 3  # Upgrades listed per slot. ponytail: 15 slots of 3 is long already; the answer says how many more.
+# The Rook WoW add-on's gear slots, by inventory slot number, as --equipped names them.
+GEAR_SLOTS = ("Head", "Neck", "Shoulder", "Shirt", "Chest", "Waist", "Legs", "Feet", "Wrist", "Hands", "Finger1",
+              "Finger2", "Trinket1", "Trinket2", "Back", "MainHand", "SecondaryHand", "Ranged", "Tabard")
+UPGRADE_SLOTS = ("head", "neck", "shoulder", "back", "chest", "wrist", "hands", "waist", "legs", "feet", "finger",
+                 "trinket", "mainhand", "offhand", "ranged")
+UPGRADE_SOURCES = ("quest", "drop", "crafted", "boe", "vendor")
+
+
+def _named(keys, name, realm=""):
+    """The saved key of this character among add-on keys like "First Last-Realm" or "First Last". The game gives
+    add-ons the first name only, and WoW: Forever often a blank realm. Keys with a realm other than this one lose."""
+    def match(key):
+        who, _, theirs = str(key).partition("-")
+        return (who.lower() == name.lower() or who.lower().startswith(name.lower() + " ")) and \
+            (not realm or not theirs or theirs == realm)
+    return sorted((key for key in keys if match(key)), key=lambda key: str(key).partition("-")[2] != realm)
+
+
+def _upgrade_args(argv):
+    parser = argparse.ArgumentParser(prog="relay.py wowhelp-upgrades")
+    parser.add_argument("--slot", nargs="+", action="extend", default=[], choices=UPGRADE_SLOTS, metavar="SLOT")
+    parser.add_argument("--source", nargs="+", action="extend", default=[], choices=UPGRADE_SOURCES, metavar="SOURCE")
+    parser.add_argument("--ahead", type=int, default=0)
+    parser.add_argument("--equipped", nargs="+", action="extend", default=[], metavar="SLOT=ID")
+    args = parser.parse_args(argv)
+    worn, names = {}, [name.lower() for name in GEAR_SLOTS]
+    for pair in args.equipped:
+        slot, _, item = pair.partition("=")
+        if slot.lower() not in names or not item.isdigit():
+            parser.error(f"--equipped takes SLOT=ID, with SLOT one of {', '.join(GEAR_SLOTS)} and ID 0 for empty")
+        worn[names.index(slot.lower()) + 1] = int(item)
+    return args, worn
+
+
+def _source_text(source):
+    where = f" in {source['zone']}" if source.get("zone") else ""
+    at = f" at {source['x']}, {source['y']}" if source.get("x") is not None and source.get("y") is not None else ""
+    kind = source["type"]
+    if kind == "quest":
+        level = f" (level {source['level']})" if source.get("level") else ""
+        giver = {"object": "which starts at", "item": "which starts from the item"}.get(source.get("kind"), "from")
+        giver = f", {giver} {source['giver']}{where}{at}" if source.get("giver") else where
+        return f"quest {source['quest']} [{source['id']}]{level}{giver}"
+    if kind == "drop":
+        chance = f", {source['pct']}% chance" if source.get("pct") else ""
+        return f"dungeon drop from {source.get('npc') or 'a monster'}{where}{chance}"
+    if kind == "crafted":
+        return f"crafted with {source.get('profession')} {source.get('skill')}"
+    if kind in ("vendor", "pvp"):
+        cost = f" for {game_mod.money(source['price'])}" if source.get("price") else ""
+        return f"{'PvP vendor' if kind == 'pvp' else 'vendor'} {source.get('npc')}{where}{at}{cost}"
+    return "BoE from the auction house" + (f", drops from {source['npc']}{where}" if source.get("npc") else "")
+
+
+def upgrades(argv):
+    args, override = _upgrade_args(argv)
+    game = _game()
+    data, ago = game_mod.rookwow(game)
+    char = (data or {}).get("chars", {}).get((data or {}).get("current")) if data else None
+    if not char:
+        sys.exit("The Rook WoW add-on has no saved data yet, and I need its class, level and gear. "
+                 "wowhelp-setup get rookwow installs it; then /reload once in the game.")
+    name, _, realm = str(data["current"]).partition("-")
+    seen_name, seen = events_mod.latest_seen()
+    seen = seen if seen_name and seen_name.lower() == name.lower() else {}
+    level, race = char.get("level"), char.get("race")
+    if "level" in seen and seen["level"][0].isdigit() and seen["level"][1] > time.time() - ago:
+        level = int(seen["level"][0])  # The screen is newer than the save.
+    if not race and "race" in seen:
+        race = seen["race"][0]
+    if not race:
+        sys.exit("I don't know this character's race, which Forever Leveling BiS needs: run wowhelp-setup get rookwow "
+                 "and /reload in the game, or note the race from the screen with wowhelp-note race NAME.")
+    worn = {GEAR_SLOTS.index(row["slot"]) + 1: {"id": row["id"], "name": row.get("name") or None}
+            for row in lua.as_list(char.get("gear")) if row.get("slot") in GEAR_SLOTS and row.get("id")}
+    for index, item in override.items():
+        worn.pop(index, None)
+        if item:
+            worn[index] = {"id": item}
+    owned = {}
+    for row in [*lua.as_list(char.get("bags")), *lua.as_list((char.get("bank") or {}).get("items")), *worn.values()]:
+        if isinstance(row, dict) and isinstance(row.get("id"), int):
+            owned[row["id"]] = owned.get(row["id"], 0) + (row.get("count") or 1)
+    values, _ = game_mod.read(game, "ForeverLevelingBiS", ["ForeverLevelingBiSDB"])
+    table = lambda value: value if isinstance(value, dict) else {}  # A damaged part reads as empty.
+    flb = dict(table(values.get("ForeverLevelingBiSDB")))
+    chars = table(flb.pop("chars", None))
+    keys = _named(chars, name, realm)
+    mine = {key: value for key, value in table(chars[keys[0]] if keys else None).items() if key != "sim"}
+    questie, _ = game_mod.read(game, "Questie", ["QuestieConfig"])
+    questie = table(table(questie.get("QuestieConfig")).get("char"))
+    done = [quest for key in _named(questie, name)[:1] for quest in table(table(questie[key]).get("complete"))
+            if isinstance(quest, int)]
+    request = {"name": name, "class": char.get("class"), "level": level, "race": race, "equipped": worn,
+               "professions": [{"name": row.get("name"), "rank": row.get("rank")}
+                               for row in lua.as_list(char.get("professions")) if isinstance(row, dict)],
+               "completed": {quest: True for quest in done}, "owned": owned, "db": flb, "char": mine,
+               "slots": args.slot, "sources": args.source, "ahead": max(0, args.ahead), "limit": UPGRADES_SHOWN}
+    try:
+        ranked = game_mod.flb_rank(game, request)
+    except game_mod.FlbError as error:
+        sys.exit(str(error))
+
+    print(f"Upgrades for {name}, a level {level} {ranked['race']} {ranked['class']}, by Forever Leveling BiS's "
+          f"scores for {ranked['specLabel']} with a {ranked['setupLabel'].lower()}. Gain is in its score points.")
+    if not mine.get("spec"):
+        print(f"Forever Leveling BiS has no spec saved for {name}, so it scores for {ranked['specLabel']}, the "
+              "class's first. Pick the spec in its window, then /reload.")
+    print("Gear: " + _saved_note(ago) + (" From the screen: " + ", ".join(GEAR_SLOTS[index - 1] for index in override)
+                                         + "." if override else ""))
+    if not done and questie:
+        print("Questie has no completed quests for this character, so done quests may still show.")
+    # Biggest gain first, but a slot whose worn item has no data last: its gains count from zero.
+    slots = sorted(ranked["slots"], key=lambda slot: (not all(w["known"] for w in slot["worn"]),
+                                                      -max([u["gain"] for u in slot["upgrades"]] or [0])))
+    boe = [u for slot in slots for u in slot["upgrades"] + slot["later"] if any(s["type"] == "boe" for s in u["sources"])]
+    ids = sorted({u["id"] for u in boe})
+    prices, vendor, auction_ago, houses = game_mod.auction_prices(game, ids) if ids else ({}, {}, None, [])
+    tsm, updated, why = game_mod.tsm_prices(game, houses) if ids else ({}, None, None)
+
+    def line(entry, lead, over=""):
+        sources = [source for source in entry["sources"] if source["type"] != "boe"]
+        boe = [source for source in entry["sources"] if source["type"] == "boe"]
+        sources += [next((source for source in boe if source.get("npc")), boe[0])] if boe else []
+        text = f"{lead}{entry['name']} [{entry['id']}], +{entry['gain']:.1f}{over}: " + "; or ".join(
+            map(_source_text, sources))
+        if entry["random"]:
+            text += f". Scored with its best suffix for you, {entry.get('suffix') or 'unknown'}"
+        if boe:
+            item = entry["id"]
+            if item in tsm:
+                market, low = tsm[item]
+                text += (f". Lowest buyout {game_mod.money(low)}" if low else ". None listed now") + \
+                    f", TradeSkillMaster market value {game_mod.money(market)}"
+            elif prices.get(item):
+                text += ". Auctionator " + "; ".join(f"{house} {game_mod.money(copper)} (scan {when})"
+                                                     for house, copper, when in prices[item])
+            else:
+                text += ". No auction house price"
+            if entry["random"] and (item in tsm or prices.get(item)):
+                text += ". The price is the cheapest of any suffix, so check the suffix in the game"
+        print(text + ".")
+    empty = []
+    for slot in slots:
+        if not slot["upgrades"] and not slot["later"]:
+            empty.append(slot["label"])
+            continue
+        worn_text = "; ".join(
+            f"{w['name']} [{w['id']}]"
+            + ("" if w["known"] else ", which Forever Leveling BiS has no data for, so gains count from zero")
+            + (", whose suffix I can't see, so it counts without one" if w.get("unknownSuffix") else "")
+            for w in slot["worn"]) or "empty"
+        print(f"{slot['label']} (worn: {worn_text}):")
+        for entry in slot["upgrades"]:
+            line(entry, "- ")
+        if slot["total"] > len(slot["upgrades"]):
+            print(f"  And {slot['total'] - len(slot['upgrades'])} more.")
+        for entry in slot["later"]:
+            line(entry, f"- At level {entry['level']}: ", " over the best before it")
+    if empty:
+        print("No upgrade found for: " + ", ".join(empty) + ".")
+    if any(item in tsm for item in ids):
+        print(f"Pricing data from TradeSkillMaster, updated {game_mod.age(time.time() - updated)}.")
+        if time.time() - updated > game_mod.TSM_STALE:
+            print(f"OLD PRICE: TradeSkillMaster's prices are {game_mod.age(time.time() - updated)}. Say how old they are.")
+    if why and ids:
+        print(f"TradeSkillMaster: {why}" + (", so its prices are from the copy on disk." if tsm else
+                                            ", so prices are from Auctionator."))
+    if auction_ago is not None and any(prices.get(item) for item in ids if item not in tsm):
+        print("Auctionator prices are from the player's own last scan. " + _saved_note(auction_ago))
+
+
 def _lines(entries, empty):
     rows = [f"{entry.get('count', 1)} x {entry.get('name')} [{entry.get('id')}]" if isinstance(entry, dict)
             else str(entry) for entry in lua.as_list(entries)]
@@ -442,4 +620,4 @@ def _plain(command):
 COMMANDS = {name: _plain(command) for name, command in (
     ("wowhelp-setup", setup), ("wowhelp-death", death), ("wowhelp-loot", loot), ("wowhelp-quest", quest),
     ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events), ("wowhelp-note", note),
-    ("wowhelp-price", price))}
+    ("wowhelp-price", price), ("wowhelp-upgrades", upgrades))}

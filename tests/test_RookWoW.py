@@ -23,6 +23,7 @@ function UnitName() return "Echo Five" end
 function GetRealmName() return "Realm One" end
 function UnitLevel() return 12 end
 function UnitClass() return "Priest" end
+function UnitRace() return "Human", "Human", 1 end
 function GetZoneText() return "Elwynn Forest" end
 function GetMoney() return 12345 end
 function GetBindLocation() return "Goldshire" end
@@ -112,6 +113,7 @@ class AddOn(unittest.TestCase):
         db = rwh_lua.loads(done.stdout)["RookWoWDB"]
         self.assertEqual(db["current"], "Echo Five-Realm One")
         char = db["chars"]["Echo Five-Realm One"]
+        self.assertEqual((char["class"], char["race"]), ("Priest", 1))
         self.assertEqual(char["gear"][1], {"slot": "Head", "id": 6070, "name": "Wolfshead Helm", "ilvl": 20})
         # The equip change recorded the vest's name, so the nameless link at logout keeps it.
         self.assertEqual(char["gear"][2], {"slot": "Chest", "id": 2317, "name": "Thick Leather Vest", "ilvl": 20})
