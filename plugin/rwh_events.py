@@ -1,12 +1,13 @@
-"""Game events for Rook: entering a capital city and the player's death from the combat log, and a level-up from the Rook WoW
-add-on's saved data.
+"""Game events for Rook: entering a capital city from the combat log, and a level-up from the Rook WoW add-on's saved
+data. A death is never told on its own: the log comes minutes late, and the player knows it already. wowhelp-death
+answers "what killed me" when asked.
 
 relay.py wowhelp-events prints one JSON line for each, {"text": ..., "shot": true or false, "seen": unix time}, and
 Rook speaks it as a turn. The game writes the combat log in batches about every 5 minutes, so an event can be minutes
 old when it is read. The text says how old, from the line's stamp. seen is when this helper read it, so Rook's own
 rule for stale turns measures only Rook's own wait, such as a call. An event older than BACKLOG when read is old news,
 such as from before the helper started: it sets the state and is never told. Only the lines that
-rwh_logs.zone_change and rwh_logs.my_death allow pass, so nothing a player says reaches Rook. Fights get no events
+rwh_logs.zone_change allows pass, so nothing a player says reaches Rook. Fights get no events
 of their own.
 
 The tip notebook keeps the zone tips Rook gave each character, so a tip never repeats. The seen file keeps what Rook
@@ -145,13 +146,11 @@ class Watcher:
     def poll(self, now=None):
         """The events in the lines written since the last look, and a level-up in a new save."""
         now = time.time() if now is None else now
-        zones, died, newest, start = [], None, None, False
+        zones, newest, start = [], None, False
         for line in self.combat.lines():
             found = logs.stamp(line)
             newest = found[0] if found else newest
-            if logs.my_death(line):
-                died = found[0]  # The stamp of the batch's last death.
-            elif change := logs.zone_change(line):
+            if change := logs.zone_change(line):
                 zones.append((*change, start))
             start = "COMBAT_LOG_VERSION," in line  # The log's start writes the header, then the zone it starts in.
         events = []
@@ -171,9 +170,6 @@ class Watcher:
             # Only the zone a batch ends in is told, and only a city: one turn at most.
             if told and told[0] == self.zone and told[0] in CITIES:
                 events.append(self.zone_event(*told, now))
-        died_at = min(now, died.timestamp() + offset) if died and offset is not None else None
-        if died_at is not None and now - died_at <= BACKLOG:  # One death per batch is one turn.
-            events.append(self.death_event(died, died_at, now))
         if level := self.level_event(now):
             events.append(level)
         return events
@@ -198,19 +194,6 @@ class Watcher:
                           f"such as mail, the auction house, a trainer, the bank or a profession{before}. "
                           f'Run relay.py wowhelp-quest --tip "{zone}" "<your tip>" once: it saves the tip and lists '
                           "their quests. Then add one line on a quest to hand in here, if one fits.", True, now)
-
-    def death_event(self, when, at, now):
-        """The death stamped when, at its real time at. The killing blow comes from last_death, only when that finds
-        this same death in the log's tail."""
-        try:
-            death = logs.last_death(self.combat.path)
-        except OSError:
-            death = None
-        killer = death and death["when"] == when and death["killer"]
-        how = (f" Killing blow: {killer['attacker']}, {killer['attack']}, {killer['amount']} damage." if killer
-               else " The combat log shows no hit before it.")
-        return self.event(f"The player died {game.age(now - at)}.{how} Say what killed them in one sentence.",
-                          False, now)
 
     def level_event(self, now):
         """A level-up between two saves of the Rook WoW add-on, which saves at /reload and logout. The first look

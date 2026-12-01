@@ -87,7 +87,6 @@ An event turn comes from the game's own logs or saved data, not from the player.
 
 - **City.** Only entering a capital city wakes you. Give one short tip for the visit, such as mail, the auction house, a trainer, the bank or a profession, never one the turn lists as given. Run `relay.py wowhelp-quest --tip "CITY" "TIP"` once: it saves the tip and lists the quests. Add one line on a quest to hand in there, if one fits.
 - **Level-up.** It comes from the save at `/reload` or logout. Say one line.
-- **Death.** Say what killed them in one sentence, from the killing blow the turn gives.
 
 ## Upgrades
 

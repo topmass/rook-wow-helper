@@ -27,7 +27,7 @@ relay.py wowhelp-prefs [FIELD VALUE ...]  Keep what the player says about a char
                     setup dualwield or race Troll. Upgrades use it over the add-on's own choice. - clears a field.
                     --ahead adds upgrades that open up within N levels. --equipped is gear read from the screen.
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
-relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, death or saved level-up."""
+relay.py wowhelp-events     Rook runs this itself: one JSON line for each capital city entered or saved level-up."""
 
 HERE = Path(__file__).resolve().parent
 
