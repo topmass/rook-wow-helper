@@ -118,6 +118,10 @@ end
 
 -- Rank ------------------------------------------------------------------------------------------------------------
 local p = ns.GetProfile()
+if req.setup then  -- The weapon setup the player told Rook, in place of the one picked in the add-on's window.
+    ns.charDB.weapons = ns.charDB.weapons or {}
+    ns.charDB.weapons[p.classFile .. ":" .. p.spec] = req.setup
+end
 local gear = ns.GetEquipped(p)
 local ranked = ns.Rank(p, { owned = gear, ahead = req.ahead })
 if not ranked then error("no stat weights for " .. p.classFile .. " " .. tostring(p.spec), 0) end

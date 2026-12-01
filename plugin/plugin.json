@@ -6,13 +6,13 @@
   "skills": ["skills"],
   "commands": {
     "module": "relay_commands.py",
-    "names": ["wowhelp-setup", "wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-events", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades"]
+    "names": ["wowhelp-setup", "wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-events", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades", "wowhelp-prefs"]
   },
   "prompt_slots": {
     "skills": "prompts/skills.md"
   },
   "hook_policy": {
-    "relay_commands": ["wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades"]
+    "relay_commands": ["wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades", "wowhelp-prefs"]
   },
   "hold_command": "wowhelp-combat",
   "event_command": "wowhelp-events"

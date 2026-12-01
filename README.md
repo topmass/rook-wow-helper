@@ -41,7 +41,7 @@ Setup recommends these, most useful first:
 2. **Auctionator**, for prices when TSM has none.
 3. **Forever Leveling BiS**, for gear upgrades and where to get them.
 4. **Questie**, for quests and map pins in the game. Rook reads its quest history.
-5. **TomTom**, **Bagnon** and **Syndicator**, for waypoints and every character's items.
+5. **TomTom**, **Bagnon** and **Syndicator**, for TomTom's saved waypoints and every character's items. Map pins need no add-on but Rook WoW: Rook gives `/rw way`.
 6. **Profession Planner**, for the cheapest way to level a profession. Rook reads its saved plan: your skill and target, the next crafts, and what is still to buy.
 7. The bundled **Rook WoW** add-on, for your quest log, gear and professions.
 

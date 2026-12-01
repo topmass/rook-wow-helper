@@ -29,7 +29,7 @@ ns.Classes = { { id = 3, file = "HUNTER", name = "Hunter" } }
 ns.Races = { { id = 8, name = "Troll", faction = "Horde" } }
 ns.SlotGroups = { { key = "head", label = "Head", inv = { [1] = true }, equip = { 1 } },
                   { key = "neck", label = "Neck", inv = { [2] = true }, equip = { 2 } } }
-ns.WeaponSetups = { twohand = { label = "Two-hander" } }
+ns.WeaponSetups = { twohand = { label = "Two-hander" }, dualwield = { label = "Dual wield" } }
 ns.Quests = { [500] = { name = "Hat Quest", start = { name = "Hat Giver", zoneId = 1, x = 40.5, y = 60 } },
               [501] = { name = "Done Quest" } }
 ns.Items = {
@@ -74,7 +74,8 @@ local function Entry(id)
     return { id = id, item = item, score = item.score, sources = item.sources, suffix = item.rand }
 end
 function ns.Rank(p, opts)
-    local out = { weapons = { setup = "twohand" }, upcoming = opts.ahead > 0 and {} or nil }
+    local chosen = ns.charDB.weapons and ns.charDB.weapons[p.classFile .. ":" .. p.spec]
+    local out = { weapons = { setup = chosen or "twohand" }, upcoming = opts.ahead > 0 and {} or nil }
     for _, g in ipairs(ns.SlotGroups) do
         out[g.key] = { all = {} }
         for id, item in pairs(ns.Items) do
@@ -166,6 +167,24 @@ class Upgrades(unittest.TestCase):
         self.assertIn("Head (worn: Boss Hat [12]):\n- Quest Hat [11], +1.0: quest Hat Quest", out)
         self.assertNotIn("Neck", out)
         self.assertNotIn("Market Hat", out)
+
+    def test_what_the_player_said_wins(self):
+        def prefs(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                try:
+                    relay_commands.COMMANDS["wowhelp-prefs"](list(argv))
+                except SystemExit as stop:
+                    return str(stop.code)
+            return out.getvalue()
+        self.assertEqual(prefs(), "Nothing the player told me is kept for Echo.\n")
+        self.assertEqual(prefs("spec", "Beast Mastery", "setup", "dual-wield"),
+                         "Echo, as the player told me: spec beastmastery, setup dualwield.\n")
+        self.assertIn("scores for Spec beastmastery with a dual wield.", self.upgrades()[1])
+        self.assertTrue(prefs("setup", "spear").startswith("setup takes twohand, dualwield"))
+        prefs("setup", "-")
+        self.assertIn("scores for Spec beastmastery with a two-hander.", self.upgrades()[1])
+        self.assertTrue(prefs("spec").startswith("Usage: "))
 
     def test_what_is_missing_is_said(self):
         self.assertEqual(self.upgrades("--equipped", "Hat=1")[0], 2)

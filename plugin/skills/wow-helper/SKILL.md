@@ -1,7 +1,7 @@
 ---
 name: wow-helper
 description: Help the player with WoW: Forever from data the game writes itself. Use it for add-on setup, what killed them, loot and prices, quests and map pins, and gear, bags, bank, mail, professions, profession plans, Hearthstone and flight paths.
-allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-note*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-price*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-upgrades*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
+allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-note*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-price*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-upgrades*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-prefs*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
 ---
 
 # WoW Helper
@@ -72,10 +72,11 @@ After setup, you may suggest a fun first thing to try: level a profession the ch
 
 ## Map pins
 
-Without TomTom, the Rook WoW add-on sets pins. Copy the command with `relay.py clip`. With TomTom, copy the `/way` form instead.
+The bundled Rook WoW add-on sets pins with the game's own map pin. Always give its `/rw way` form, never TomTom's `/way`. Copy the command with `relay.py clip`.
 
-- In the zone the player is in: `/rw way X Y LABEL`, or `/way X Y LABEL` with TomTom.
-- In another zone: `/rw way ZONE X Y LABEL`, or `/way ZONE X Y LABEL` with TomTom. Write the zone's full name, such as `/rw way Elwynn Forest 42 65 Goldshire`.
+- In the zone the player is in: `/rw way X Y LABEL`.
+- In another zone: `/rw way ZONE X Y LABEL`. Write the zone's full name, such as `/rw way Elwynn Forest 42 65 Goldshire`.
+- If the game answers that `/rw` is unknown, the Rook WoW add-on is missing or off: run `relay.py wowhelp-setup get rookwow`, and ask the player to turn it on in the add-on list.
 - Say: "It's on your clipboard. Paste it into chat."
 
 ## Event turns
@@ -93,6 +94,7 @@ An event turn comes from the game's own logs or saved data, not from the player.
 - For "what should I upgrade", "is there a better helm" or an auction house upgrade question, run `relay.py wowhelp-upgrades`. Narrow it with `--slot` and `--source`, such as `--slot head --source boe`.
 - When the screenshot shows gear newer than the save, pass it with `--equipped SLOT=ID`, such as `--equipped Head=4724`.
 - If it says the race is unknown and the screenshot shows it, note it with `relay.py wowhelp-note race NAME`, then run it again.
+- When the player says their spec, weapon setup or race, keep it with `relay.py wowhelp-prefs spec beastmastery setup dualwield race Troll`. Upgrades use it over the add-on's own choice. The setups are twohand, dualwield, shield, held (one-hander and off-hand) and onehand. Spec keys are one word, such as beastmastery, marksmanship or fury.
 - Say the gain, where to get the item and the price. A gain counted from zero, or a suffix to check, needs saying too.
 
 ## Rules

@@ -64,6 +64,29 @@ def _notebook():
     return _read(notebook_path())
 
 
+def prefs_path():
+    return notebook_path().with_name("characters.json")
+
+
+def prefs(character):
+    """What the player told Rook about a character, such as its spec: {field: value}. Never from the game's files."""
+    got = _read(prefs_path()).get(character)
+    return {field: value for field, value in got.items() if isinstance(value, str)} if isinstance(got, dict) else {}
+
+
+def save_prefs(character, fields):
+    """Keep each field the player told Rook. A value of "-" clears it."""
+    data = _read(prefs_path())
+    entry = data.get(character) if isinstance(data.get(character), dict) else {}  # A damaged entry starts over.
+    for field, value in fields.items():
+        if value == "-":
+            entry.pop(field, None)
+        else:
+            entry[field] = value
+    data[character] = entry
+    _write(prefs_path(), data)
+
+
 def latest_seen():
     """The character Rook noted last, and what it saw on screen for them: {field: (value, unix time)}."""
     rows = {}

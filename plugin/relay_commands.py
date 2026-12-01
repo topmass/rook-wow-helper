@@ -23,6 +23,8 @@ relay.py wowhelp-price ITEM  An item's auction house price by name or item ID: T
 relay.py wowhelp-upgrades [--slot SLOT...] [--source quest|drop|crafted|boe|vendor...] [--ahead N]
                     [--equipped SLOT=ID...]  Gear upgrades per slot for the character played last, by the player's
                     own Forever Leveling BiS, with where to get each and auction house prices for BoE items.
+relay.py wowhelp-prefs [FIELD VALUE ...]  Keep what the player says about a character, such as spec beastmastery,
+                    setup dualwield or race Troll. Upgrades use it over the add-on's own choice. - clears a field.
                     --ahead adds upgrades that open up within N levels. --equipped is gear read from the screen.
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
 relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, death or saved level-up."""
@@ -216,6 +218,32 @@ def note(argv):
     print(f"Noted for {name}: " + ", ".join(f"{field} {value}" for field, value in fields.items()) + ".")
 
 
+SETUPS = ("twohand", "dualwield", "shield", "held", "onehand")  # Forever Leveling BiS's weapon setup keys.
+
+
+def prefs(argv):
+    usage = ('Usage: relay.py wowhelp-prefs [FIELD VALUE ...], such as: spec beastmastery setup dualwield race Troll. '
+             'A value of - clears a field. name NAME picks another character.')
+    if len(argv) % 2:
+        sys.exit(usage)
+    fields = {argv[i].strip().lower(): " ".join(argv[i + 1].split()) for i in range(0, len(argv), 2)}
+    if not all(fields) or not all(fields.values()):
+        sys.exit(usage)
+    name = fields.pop("name", None) or game_mod.current_character(_game())
+    if not name:
+        sys.exit("I don't know which character this is. Add: name NAME.")
+    for field in ("spec", "setup"):  # Forever Leveling BiS's keys: "beast mastery" is beastmastery.
+        if fields.get(field, "-") != "-":
+            fields[field] = re.sub(r"[\s_-]+", "", fields[field].lower())
+    if fields.get("setup", "-") not in ("-", *SETUPS):
+        sys.exit("setup takes " + ", ".join(SETUPS) + ".")
+    if fields:
+        events_mod.save_prefs(name, fields)
+    saved = events_mod.prefs(name)
+    print(f"{name}, as the player told me: " + ", ".join(f"{field} {value}" for field, value in saved.items()) + "."
+          if saved else f"Nothing the player told me is kept for {name}.")
+
+
 def _rook_char(game):
     data, ago = game_mod.rookwow(game)
     if not data:
@@ -391,6 +419,8 @@ def upgrades(argv):
     level, race = char.get("level"), char.get("race")
     if "level" in seen and seen["level"][0].isdigit() and seen["level"][1] > time.time() - ago:
         level = int(seen["level"][0])  # The screen is newer than the save.
+    told = events_mod.prefs(name)  # What the player said wins over the add-on's own choice.
+    race = race or told.get("race")
     if not race and "race" in seen:
         race = seen["race"][0]
     if not race:
@@ -412,6 +442,8 @@ def upgrades(argv):
     chars = table(flb.pop("chars", None))
     keys = _named(chars, name, realm)
     mine = {key: value for key, value in table(chars[keys[0]] if keys else None).items() if key != "sim"}
+    if told.get("spec"):
+        mine["spec"] = told["spec"]
     questie, _ = game_mod.read(game, "Questie", ["QuestieConfig"])
     questie = table(table(questie.get("QuestieConfig")).get("char"))
     done = [quest for key in _named(questie, name)[:1] for quest in table(table(questie[key]).get("complete"))
@@ -420,7 +452,8 @@ def upgrades(argv):
                "professions": [{"name": row.get("name"), "rank": row.get("rank")}
                                for row in lua.as_list(char.get("professions")) if isinstance(row, dict)],
                "completed": {quest: True for quest in done}, "owned": owned, "db": flb, "char": mine,
-               "slots": args.slot, "sources": args.source, "ahead": max(0, args.ahead), "limit": UPGRADES_SHOWN}
+               "slots": args.slot, "sources": args.source, "ahead": max(0, args.ahead), "limit": UPGRADES_SHOWN,
+               "setup": told.get("setup")}
     try:
         ranked = game_mod.flb_rank(game, request)
     except game_mod.FlbError as error:
@@ -428,9 +461,9 @@ def upgrades(argv):
 
     print(f"Upgrades for {name}, a level {level} {ranked['race']} {ranked['class']}, by Forever Leveling BiS's "
           f"scores for {ranked['specLabel']} with a {ranked['setupLabel'].lower()}. Gain is in its score points.")
-    if not mine.get("spec"):
-        print(f"Forever Leveling BiS has no spec saved for {name}, so it scores for {ranked['specLabel']}, the "
-              "class's first. Pick the spec in its window, then /reload.")
+    if not mine.get("spec"):  # The add-on saves a spec only when it is not the class's first.
+        print(f"Forever Leveling BiS scores {name} for {ranked['specLabel']}, its default. If that is wrong, tell me "
+              "the spec, or pick it in its window, then /reload.")
     print("Gear: " + _saved_note(ago) + (" From the screen: " + ", ".join(GEAR_SLOTS[index - 1] for index in override)
                                          + "." if override else ""))
     if not done and questie:
@@ -620,4 +653,4 @@ def _plain(command):
 COMMANDS = {name: _plain(command) for name, command in (
     ("wowhelp-setup", setup), ("wowhelp-death", death), ("wowhelp-loot", loot), ("wowhelp-quest", quest),
     ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events), ("wowhelp-note", note),
-    ("wowhelp-price", price), ("wowhelp-upgrades", upgrades))}
+    ("wowhelp-price", price), ("wowhelp-upgrades", upgrades), ("wowhelp-prefs", prefs))}
