@@ -57,6 +57,30 @@ class Loot(unittest.TestCase):
         self.assertNotIn("TradeSkillMaster: ", out)
         self.assertTrue((self.scratch / "cache/rook-wow-helper/tsm-us-pvp-horde.csv").is_file())
 
+    def test_price_by_name_id_and_suffix(self):
+        self.server.body = (b"itemId,name,minBuyout,marketValue,updatedAt\n"
+                            b"2589,Linen Cloth,25,30,2026-11-30T10:00:00Z\n2592,Wool Cloth,0,90,2026-11-30T10:00:00Z\n")
+
+        def price(*words):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                try:
+                    relay_commands.COMMANDS["wowhelp-price"](list(words))
+                except SystemExit as stop:
+                    return str(stop.code)
+            return out.getvalue()
+        out = price("linen", "cloth")
+        self.assertIn("Linen Cloth [2589]: lowest buyout 25c each, TradeSkillMaster market value 30c.", out)
+        self.assertIn(CREDIT, out)
+        self.assertIn("OLD PRICE: TradeSkillMaster's prices are ", out)  # The stand-in's file is from 2026-11-30.
+        self.assertEqual(price("2589"), out)
+        self.assertIn("Wool Cloth [2592]: none listed now, TradeSkillMaster market value 90c.", price("Wool Cloth"))
+        self.assertIn("cheapest listing of any suffix, so of the Monkey is not confirmed listed",
+                      price("Linen Cloth of the Monkey"))
+        self.assertIn("Silk Cloth [4306]: Auctionator PvP Horde ", price("4306").replace("Item [4306]", "Silk Cloth [4306]"))
+        self.assertIn("No item named Moonsteel", price("Moonsteel"))
+        self.assertTrue(price().startswith("Usage: "))
+
     def test_auctionator_when_tsm_fails(self):
         self.server.status = 404
         out = self.loot()

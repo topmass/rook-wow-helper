@@ -325,6 +325,17 @@ def zone_change(line):
     return None
 
 
+def my_realm(path):
+    """The realm in the player's own name, Name-Realm-Region, in the combat log's newest lines, or None. Some clients,
+    such as WoW: Forever's, give add-ons no realm name, but the log names it."""
+    lines, _ = tail(path, 512 * 1024)
+    for line in reversed(lines):
+        row = _row(line) if "Player-" in line else None
+        if row and _me(row["src_flags"]) and row["src"].count("-") >= 2:
+            return row["src"].rsplit("-", 2)[1] or None
+    return None
+
+
 def my_death(line):
     """The player's name when a combat log line is the player's own death, else None."""
     row = "UNIT_DIED" in line and _row(line)

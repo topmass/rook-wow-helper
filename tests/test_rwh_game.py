@@ -2,6 +2,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
+import time
 import shutil
 import socket
 import sys
@@ -238,15 +239,39 @@ class TsmPrices(unittest.TestCase):
         self.assertEqual((self.cache / "tsm-us-pvp-horde.csv").read_bytes(), TSM_CSV)
         self.assertEqual(self.prices()[0], items)  # Within the hour: the copy on disk, no request.
         self.assertEqual(len(self.server.requests), 1)
-        with mock.patch.object(rwh_game, "TSM_CHECK", 0):
+        with mock.patch.multiple(rwh_game, TSM_CHECK=0, TSM_STALE_CHECK=0):
             self.assertEqual(self.prices(), (items, updated, None))  # A 304 keeps the copy.
         headers = self.server.requests[1][1]
         self.assertEqual((headers["If-None-Match"], headers["If-Modified-Since"]),
                          ('"v1"', "Mon, 30 Nov 2026 10:00:00 GMT"))
 
+    def test_an_old_copy_is_checked_every_15_minutes(self):
+        self.prices()  # The stand-in's prices are from 2026-11-30, over 3 hours old.
+        meta = self.cache / "tsm-us-pvp-horde.json"
+        record = json.loads(meta.read_text())
+        record["checked"] -= 1000  # Past TSM_STALE_CHECK, within TSM_CHECK.
+        meta.write_text(json.dumps(record))
+        self.prices()
+        self.assertEqual(len(self.server.requests), 2)
+        record = json.loads(meta.read_text())
+        record["checked"], record["updated"] = record["checked"] - 1000, time.time()  # A fresh copy waits the hour.
+        meta.write_text(json.dumps(record))
+        self.prices()
+        self.assertEqual(len(self.server.requests), 2)
+
+    def test_realm_from_the_combat_log(self):
+        # WoW: Forever gives add-ons no realm name and names the realm folder by number, but the log names it.
+        game = make_game(self.scratch / "numbered")
+        self.assertEqual(rwh_game.current_realm(game), "91")
+        with open(game / "Logs/WoWCombatLog.txt", "a") as log:
+            log.write('11/30/2026 10:00:00.000  SWING_DAMAGE,Player-1-00000001,"Echo Five-PvP-US",0x511,0x0,'
+                      'Creature-0-1-1-1-1-0000000001,"Boar",0xa48,0x0,1,0,0,0,0\n')
+        self.assertEqual(rwh_game.current_realm(game), "PvP")
+        self.assertEqual(rwh_game.tsm_place(game, ["PvP Horde", "PvE"])[1], "pvp-horde")
+
     def test_failures_keep_the_copy_on_disk(self):
         self.prices()
-        with mock.patch.object(rwh_game, "TSM_CHECK", 0):
+        with mock.patch.multiple(rwh_game, TSM_CHECK=0, TSM_STALE_CHECK=0):
             self.server.status = 500
             self.assertEqual(self.prices()[::2], ({2589: (30, 25)}, "the check failed (HTTP 500)"))
             self.server.status, self.server.etag, self.server.body = 200, '"v2"', b"itemId,price\n2589,1\n"
@@ -266,7 +291,7 @@ class TsmPrices(unittest.TestCase):
                           (b"itemId,minBuyout,marketValue\n" + b"9" * 200000 + b",1,2\n",
                            "the file is damaged (field larger than field limit (131072))")):
             self.server.etag, self.server.body = f'"{len(self.server.requests)}"', body
-            with mock.patch.object(rwh_game, "TSM_CHECK", 0):
+            with mock.patch.multiple(rwh_game, TSM_CHECK=0, TSM_STALE_CHECK=0):
                 self.assertEqual(self.prices()[::2], ({2589: (30, 25)}, f"the check failed ({why})"), body)
             self.assertEqual((self.cache / "tsm-us-pvp-horde.csv").read_bytes(), TSM_CSV)
         self.assertEqual(len(self.server.requests), 6)

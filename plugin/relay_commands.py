@@ -17,6 +17,8 @@ relay.py wowhelp-data PART  gear, bags, bank, mail, professions, professions-pla
                     seen, find WORDS, or peek ADDON [KEY...].
 relay.py wowhelp-note FIELD VALUE [FIELD VALUE...]  Keep what Rook read on the game's screen, such as level 24 or
                     zone Westfall, for the character played. name NAME picks another character.
+relay.py wowhelp-price ITEM  An item's auction house price by name or item ID: TradeSkillMaster's public price file
+                    first, refreshed when it is over 3 hours old, then Auctionator's last scan, then vendors.
 relay.py wowhelp-combat     Exit 0 and say so while the player is in a fight, by the combat log; else exit 1.
 relay.py wowhelp-events     Rook runs this itself: one JSON line for each zone change, death or saved level-up."""
 
@@ -257,6 +259,64 @@ def quest(argv):
         print(seen)
 
 
+SHOWN = 8  # Items one price answer lists. ponytail: a short word matches many items; the answer says how many more.
+SUFFIX = re.compile(r"\s+(of(?:\s+the)?\s+[A-Za-z']+)\Z", re.IGNORECASE)
+
+
+def price(argv):
+    query = " ".join(" ".join(argv).split())
+    if not query:
+        sys.exit("Usage: relay.py wowhelp-price ITEM, by name or item ID, such as Linen Cloth or 2589")
+    game = _game()
+    houses = game_mod.auction_prices(game, [])[3]
+    tsm, updated, why = game_mod.tsm_prices(game, houses)
+    names = game_mod.tsm_names(game, houses)
+
+    def matches(text):
+        text = text.lower()
+        exact = [item for item, name in names.items() if name.lower() == text]
+        return exact or sorted((item for item, name in names.items() if text in name.lower()),
+                               key=lambda item: len(names[item]))
+    suffix = None
+    ids = [int(query)] if query.isdigit() else matches(query)
+    if not ids and (found := SUFFIX.search(query)):  # A random suffix, such as "of the Monkey", is not in TSM's names.
+        ids, suffix = matches(query[:found.start()]), found.group(1)
+    if not ids:
+        sys.exit(f"No item named {query} in TradeSkillMaster's price file." if names else
+                 "TradeSkillMaster's price file is not on disk, so I can look up an item by ID only."
+                 + (f" TradeSkillMaster: {why}." if why else ""))
+    prices, vendor, ago, _ = game_mod.auction_prices(game, ids[:SHOWN])
+    credit = False
+    for item in ids[:SHOWN]:
+        line = f"{names.get(item) or 'Item'} [{item}]"
+        warn = (f"; the cheapest listing of any suffix, so {suffix} is not confirmed listed. Check the suffix in the game"
+                if suffix else "")
+        if item in tsm:  # TradeSkillMaster first, Auctionator only when TSM has no price.
+            market, low = tsm[item]
+            credit = True
+            line += (f": lowest buyout {game_mod.money(low)} each" if low else ": none listed now") + \
+                f", TradeSkillMaster market value {game_mod.money(market)}{warn}"
+        elif prices.get(item):
+            line += ": Auctionator " + "; ".join(f"{house} {game_mod.money(copper)} each (scan {seen})"
+                                                 for house, copper, seen in prices[item]) + warn
+        else:
+            line += ": never seen on the auction house"
+        if vendor.get(item):
+            line += f"; vendor {game_mod.money(vendor[item])} each"
+        print(line + ".")
+    if len(ids) > SHOWN:
+        print(f"And {len(ids) - SHOWN} more items match. Give the full name or the item ID.")
+    if credit:
+        print(f"Pricing data from TradeSkillMaster, updated {game_mod.age(time.time() - updated)}.")
+        if time.time() - updated > game_mod.TSM_STALE:
+            print(f"OLD PRICE: TradeSkillMaster's prices are {game_mod.age(time.time() - updated)}. Say how old they are.")
+    if why:
+        print(f"TradeSkillMaster: {why}" + (", so its prices are from the copy on disk." if tsm else
+                                            ", so prices are from Auctionator."))
+    if ago is not None and any(prices.get(item) for item in ids[:SHOWN] if item not in tsm):
+        print("Auctionator prices are from the player's own last scan. " + _saved_note(ago))
+
+
 def _lines(entries, empty):
     rows = [f"{entry.get('count', 1)} x {entry.get('name')} [{entry.get('id')}]" if isinstance(entry, dict)
             else str(entry) for entry in lua.as_list(entries)]
@@ -311,7 +371,8 @@ def _data(argv):
     note = _saved_note(ago)
     if part == "gear":
         for row in lua.as_list(char.get("gear")):
-            print(f"{row.get('slot')}: {row.get('name')} [{row.get('id')}], item level {row.get('ilvl')}")
+            ilvl = f", item level {row['ilvl']}" if row.get("ilvl") else ""
+            print(f"{row.get('slot')}: {row.get('name') or 'an item'} [{row.get('id')}]{ilvl}")
     elif part in ("bags", "bank", "mail"):
         block = {"items": char.get("bags")} if part == "bags" else char.get(part) or {}
         if block.get("seen"):
@@ -380,4 +441,5 @@ def _plain(command):
 
 COMMANDS = {name: _plain(command) for name, command in (
     ("wowhelp-setup", setup), ("wowhelp-death", death), ("wowhelp-loot", loot), ("wowhelp-quest", quest),
-    ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events), ("wowhelp-note", note))}
+    ("wowhelp-data", data), ("wowhelp-combat", combat), ("wowhelp-events", events), ("wowhelp-note", note),
+    ("wowhelp-price", price))}

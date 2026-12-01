@@ -1,7 +1,7 @@
 ---
 name: wow-helper
 description: Help the player with WoW: Forever from data the game writes itself. Use it for add-on setup, what killed them, loot and prices, quests and map pins, and gear, bags, bank, mail, professions, profession plans, Hearthstone and flight paths.
-allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-note*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
+allowed-tools: Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-setup*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-death*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-loot*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-quest*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-data*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-combat*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-note*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py wowhelp-price*), Bash(⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py clip *)
 ---
 
 # WoW Helper
@@ -17,11 +17,14 @@ The command is `⟦python⟧ ${CLAUDE_PLUGIN_ROOT}/../desktop/relay.py`, shown b
   - **The combat log** answers "what killed me" and gives zone changes. The game writes it about every 5 minutes, so a death or zone change comes within about 5 minutes.
   - **The chat log** gives loot, money, XP, reputation, skill-ups and finished quests. The game writes it only at logout, or after about 48 KB of chat. So this comes after logout or in late batches. No player chat ever reaches you.
   - **Level-ups** come from the Rook WoW add-on's saved data, at the next `/reload` or logout. The screenshot that comes with each request also shows the level. Read it from there, and never take another screenshot or send input for it.
-- **Prices.** TradeSkillMaster's public price file comes first, and Auctionator's last scan is the fallback. Each price line names its source. With a TradeSkillMaster price, put "Pricing data from TradeSkillMaster" in the written part.
+- **Prices.** TradeSkillMaster's public price file comes first, and Auctionator's last scan is the fallback. Each price line names its source. With a TradeSkillMaster price, put "Pricing data from TradeSkillMaster" in the written part. Every price command refreshes the TSM file itself: at most once an hour, and every 15 minutes once its prices are over 3 hours old. A line that starts with OLD PRICE says to tell the player how old the prices are.
+- **Random suffixes.** A price for an item "of the Monkey" or any other suffix is the cheapest listing of any suffix. Never say a certain suffix is listed. Tell the player to check the suffix in the game.
+- **Gear.** The Rook WoW add-on records gear each time the player equips something, but the game writes it to disk only at `/reload` or logout, and no log records an equip. For gear changed since then, read the character panel in the screenshot.
 
 ## Commands
 
 - `relay.py wowhelp-death`: the last death, the killing blow and the hits before it.
+- `relay.py wowhelp-price ITEM`: an item's price by name or item ID, from TradeSkillMaster, then Auctionator, then vendors. Use it for "what does this cost" and for auction house upgrades.
 - `relay.py wowhelp-loot [MINUTES]`: recent loot with TradeSkillMaster, Auctionator and vendor prices, plus money, XP, skill-ups and quests. 30 minutes by default.
 - `relay.py wowhelp-quest`: the quest log with objectives and next stops, the latest Questie entries, and TomTom or Rook WoW pins.
 - `relay.py wowhelp-data professions-plan`: Profession Planner's saved plan: skill now and target, next crafts, and what is still to buy.

@@ -19,6 +19,7 @@ import time
 import urllib.request
 import zipfile
 
+import rwh_logs
 import rwh_lua
 
 HERE = Path(__file__).resolve().parent
@@ -66,6 +67,8 @@ UNZIP_MAX = 400 * 1024 * 1024
 # download per update. ROOK_WOW_TSM_URL replaces this pattern, or turns the file off with "off".
 TSM_URL = "https://public-data.tradeskillmaster.com/forever/{region}/realm/{realm}/items.csv"
 TSM_CHECK = 3600  # Seconds between checks. TSM updates the file every few hours; an unchanged file costs a 304.
+TSM_STALE = 3 * 3600  # A copy whose prices are older than this is old: it is checked every TSM_STALE_CHECK instead.
+TSM_STALE_CHECK = 900
 TSM_TIMEOUT = 5
 
 
@@ -263,10 +266,17 @@ def auction_prices(game, item_ids):
 
 
 def current_realm(game):
-    """The realm of the character played last: the Rook WoW add-on's record, else the newest character folder."""
+    """The realm of the character played last: the Rook WoW add-on's record, else the player's name in the combat log,
+    else the newest character folder."""
     data, _ = rookwow(game)
     if data and isinstance(data.get("current"), str) and "-" in data["current"]:
-        return data["current"].split("-", 1)[1]
+        if realm := data["current"].split("-", 1)[1]:
+            return realm
+    try:  # The record has no realm when the game gave the add-on none.
+        if (path := rwh_logs.newest(game / "Logs", "WoWCombatLog")) and (realm := rwh_logs.my_realm(path)):
+            return realm
+    except OSError:
+        pass
     rows = characters(game)
     return rows[0][1] if rows else None
 
@@ -327,8 +337,7 @@ def tsm_prices(game, houses=(), cache=None):
     region, realm = tsm_place(game, houses)
     if not region or not realm:
         return {}, None, "no realm or region found to ask for"
-    cache = Path(cache or cache_dir())
-    copy, meta_path = cache / f"tsm-{region}-{realm}.csv", cache / f"tsm-{region}-{realm}.json"
+    copy, meta_path = _tsm_paths(region, realm, cache)
     try:
         meta = json.loads(meta_path.read_text())
     except (OSError, ValueError):
@@ -336,8 +345,10 @@ def tsm_prices(game, houses=(), cache=None):
     meta = meta if isinstance(meta, dict) else {}  # A damaged record starts over.
     checked = meta.get("checked")
     checked = checked if isinstance(checked, (int, float)) and not isinstance(checked, bool) else 0
+    updated = meta.get("updated")
+    old = isinstance(updated, (int, float)) and not isinstance(updated, bool) and time.time() - updated > TSM_STALE
     # ponytail: no lock, so two answers in the same second may both ask; add an flock if that ever matters.
-    if time.time() - checked >= TSM_CHECK:
+    if time.time() - checked >= (TSM_STALE_CHECK if old else TSM_CHECK):
         headers = {"User-Agent": USER_AGENT}
         if copy.is_file():  # Without a copy, a 304 would leave nothing to read.
             headers |= {name: meta[key] for name, key in (("If-None-Match", "etag"), ("If-Modified-Since", "modified"))
@@ -348,9 +359,9 @@ def tsm_prices(game, houses=(), cache=None):
             with urllib.request.urlopen(request, timeout=TSM_TIMEOUT) as answer:
                 body = answer.read()
                 etag, modified = answer.headers.get("ETag"), answer.headers.get("Last-Modified")
-            _tsm_parse(body)  # A broken file never replaces the copy on disk.
+            _, fresh = _tsm_parse(body)  # A broken file never replaces the copy on disk.
             _write(copy, body)
-            meta.update(etag=etag, modified=modified)
+            meta.update(etag=etag, modified=modified, updated=fresh)
         except urllib.error.HTTPError as error:
             error.close()
             if error.code == 404:
@@ -369,6 +380,21 @@ def tsm_prices(game, houses=(), cache=None):
     except (OSError, ValueError):
         return {}, None, note or "no copy of its file is on disk"
     return items, updated or copy.stat().st_mtime, note
+
+
+def _tsm_paths(region, realm, cache=None):
+    cache = Path(cache or cache_dir())
+    return cache / f"tsm-{region}-{realm}.csv", cache / f"tsm-{region}-{realm}.json"
+
+
+def tsm_names(game, houses=(), cache=None):
+    """{item id: name} from the copy of TSM's file on disk, or {}. Call tsm_prices first, which keeps it fresh."""
+    copy, _ = _tsm_paths(*tsm_place(game, houses), cache)
+    try:
+        rows = csv.DictReader(io.StringIO(copy.read_text(encoding="utf-8")))
+        return {int(row["itemId"]): row.get("name") or "" for row in rows if (row.get("itemId") or "").isdigit()}
+    except (OSError, ValueError, csv.Error, KeyError):
+        return {}
 
 
 def _write(path, data):

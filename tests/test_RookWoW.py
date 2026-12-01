@@ -28,7 +28,10 @@ function GetMoney() return 12345 end
 function GetBindLocation() return "Goldshire" end
 function GetInventoryItemLink(_, slot)
     if slot == 1 then return "|cff1eff00|Hitem:6070::::|h[Wolfshead Helm]|h|r" end
+    if slot == 5 then return "|cffffffff|Hitem:2317::::|h[]|h|r" end  -- At logout a link can come with no name.
 end
+local cached = true  -- The item cache answers until logout.
+function GetItemInfo(id) if cached and id == 2317 then return "Thick Leather Vest" end end
 function GetDetailedItemLevelInfo() return 20 end
 local skills = { { "Professions", true }, { "Tailoring", false, nil, 76, nil, nil, 150 },
     { "Weapon Skills", true }, { "Maces", false, nil, 60, nil, nil, 60 } }
@@ -65,9 +68,11 @@ function LoggingCombat(on) if on ~= nil then logging.combat = on end return logg
 function LoggingChat(on) if on ~= nil then logging.chat = on end return logging.chat end
 
 dofile(arg[1])
-for _, event in ipairs({ "PLAYER_LOGIN", "BANKFRAME_OPENED", "MAIL_INBOX_UPDATE", "TAXIMAP_OPENED" }) do
+for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_EQUIPMENT_CHANGED", "BANKFRAME_OPENED", "MAIL_INBOX_UPDATE",
+    "TAXIMAP_OPENED" }) do
     handlers.event(nil, event)
 end
+cached = false
 SlashCmdList.ROOKWOW("way 40.5 60 the camp")
 handlers.event(nil, "PLAYER_LOGOUT")
 
@@ -108,6 +113,8 @@ class AddOn(unittest.TestCase):
         self.assertEqual(db["current"], "Echo Five-Realm One")
         char = db["chars"]["Echo Five-Realm One"]
         self.assertEqual(char["gear"][1], {"slot": "Head", "id": 6070, "name": "Wolfshead Helm", "ilvl": 20})
+        # The equip change recorded the vest's name, so the nameless link at logout keeps it.
+        self.assertEqual(char["gear"][2], {"slot": "Chest", "id": 2317, "name": "Thick Leather Vest", "ilvl": 20})
         self.assertEqual(char["bags"][2], {"id": 2589, "name": "Linen Cloth", "count": 12})
         self.assertEqual(char["bank"]["items"][1]["name"], "Silk Cloth")
         self.assertEqual(char["mail"]["gold"], 500)

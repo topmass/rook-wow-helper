@@ -76,13 +76,23 @@ end
 local SLOTS = { "Head", "Neck", "Shoulder", "Shirt", "Chest", "Waist", "Legs", "Feet", "Wrist", "Hands", "Finger1",
     "Finger2", "Trinket1", "Trinket2", "Back", "MainHand", "SecondaryHand", "Ranged", "Tabard" }
 
-local function gear()
-    local rows = {}
+-- At logout the game may give an item's link with no name, and no item level, so the last known ones stay.
+local function gear(old)
+    local known, rows = {}, {}
+    for _, row in ipairs(type(old) == "table" and old or {}) do
+        if type(row) == "table" and row.id then
+            known[row.id] = row
+        end
+    end
     for index, slot in ipairs(SLOTS) do
         local row = itemRow(safe(GetInventoryItemLink, "player", index))
         if row then
+            local before = known[row.id] or {}
             row.slot, row.count = slot, nil
-            row.ilvl = safe(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo, row.id)
+            if row.name == "" then
+                row.name = safe(C_Item and C_Item.GetItemInfo or GetItemInfo, row.id) or before.name or ""
+            end
+            row.ilvl = safe(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo, row.id) or before.ilvl
             rows[#rows + 1] = row
         end
     end
@@ -196,7 +206,7 @@ local function snapshot()
     local char = record()
     char.saved, char.level, char.class = time(), safe(UnitLevel, "player"), safe(UnitClass, "player")
     char.zone, char.money = safe(GetZoneText), safe(GetMoney)
-    char.gear, char.bags, char.professions = gear(), containers(bagIds()), professions()
+    char.gear, char.bags, char.professions = gear(char.gear), containers(bagIds()), professions()
     char.hearth, char.quests = hearth(), quests()
 end
 
@@ -207,7 +217,7 @@ local function logsOn()
 end
 
 local frame = CreateFrame("Frame")
-for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_EQUIPMENT_CHANGED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
     "PLAYERBANKSLOTS_CHANGED", "MAIL_INBOX_UPDATE", "TAXIMAP_OPENED" }) do
     frame:RegisterEvent(event)
 end
@@ -218,6 +228,9 @@ frame:SetScript("OnEvent", function(_, event)
         if RookWoWDB.logs ~= false then logsOn() end
     elseif event == "PLAYER_LOGOUT" then
         snapshot()
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then  -- Saved to disk at the next /reload or logout, as all saved data.
+        local char = record()
+        char.gear = gear(char.gear)
     elseif event == "BANKFRAME_CLOSED" then
         atBank = false
     elseif event == "BANKFRAME_OPENED" or (event == "PLAYERBANKSLOTS_CHANGED" and atBank) then

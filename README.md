@@ -48,14 +48,14 @@ Rook names at most three at a time. After setup, it may suggest a first project 
 
 ## Prices
 
-`wowhelp-loot` prices each item from TradeSkillMaster first and Auctionator after. Each line names its source. Rook follows TSM's terms for the public file:
+`wowhelp-loot` and `wowhelp-price` price each item from TradeSkillMaster first and Auctionator after. Each line names its source. Rook follows TSM's terms for the public file:
 
 - Each answer with a TSM price says "Pricing data from TradeSkillMaster".
-- Rook asks at most once an hour, with a conditional request, so it downloads the file only after TSM updates it.
+- Rook asks at most once an hour, with a conditional request, so it downloads the file only after TSM updates it. Once the copy's prices are over 3 hours old, it asks every 15 minutes, and an answer from an older copy says how old it is.
 - It keeps a copy in `$XDG_CACHE_HOME/rook-wow-helper` and uses that copy when the network fails. A request waits at most 5 seconds.
 - The request names only the plugin, as `Rook-WoW-Helper/0.1`.
 
-Rook works out the file from your character's realm, and the region from the game's `Config.wtf`, or `us`. For WoW: Forever, the realm `PvP` with Auctionator's house `PvP Horde` gives `https://public-data.tradeskillmaster.com/forever/us/realm/pvp-horde/items.csv`. Only that file has been checked. The names of TSM's files for other houses, such as PvE, are not known. When TSM has no file, or the check fails, Auctionator answers and Rook says why. Three settings change this:
+Rook works out the file from your character's realm, and the region from the game's `Config.wtf`, or `us`. WoW: Forever gives add-ons no realm name, so Rook reads it from your own name in the combat log, such as `Name-PvP-US`. For WoW: Forever, the realm `PvP` with Auctionator's house `PvP Horde` gives `https://public-data.tradeskillmaster.com/forever/us/realm/pvp-horde/items.csv`. Only that file has been checked. The names of TSM's files for other houses, such as PvE, are not known. When TSM has no file, or the check fails, Auctionator answers and Rook says why. Three settings change this:
 
 - `ROOK_WOW_TSM_REALM` and `ROOK_WOW_TSM_REGION` set the realm and region, such as `pvp-horde` and `us`.
 - `ROOK_WOW_TSM_URL` sets the whole address, with `{region}` and `{realm}` in it. Set it to `off` to turn TSM off.
