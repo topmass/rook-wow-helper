@@ -43,6 +43,11 @@ def prefs(character):
     return {field: value for field, value in got.items() if isinstance(value, str)} if isinstance(got, dict) else {}
 
 
+def prefs_names():
+    """Every character the player told Rook about."""
+    return [name for name, got in _read(prefs_path()).items() if isinstance(got, dict)]
+
+
 def save_prefs(character, fields):
     """Keep each field the player told Rook. A value of "-" clears it."""
     data = _read(prefs_path())

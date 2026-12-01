@@ -9,6 +9,7 @@ import glob
 import http.client
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -71,6 +72,11 @@ TSM_URL = "https://public-data.tradeskillmaster.com/forever/{region}/realm/{real
 TSM_CHECK = 3600  # Seconds between checks. TSM updates the file every few hours; an unchanged file costs a 304.
 TSM_STALE = 3 * 3600  # A copy whose prices are older than this is old: it is checked every TSM_STALE_CHECK instead.
 TSM_STALE_CHECK = 900
+
+
+def tsm_old(updated):
+    """Whether TSM's prices, updated at that unix time, are past TSM_STALE."""
+    return bool(updated) and time.time() - updated > TSM_STALE
 TSM_TIMEOUT = 5
 
 
@@ -348,6 +354,11 @@ def tsm_prices(game, houses=(), cache=None):
     checked = meta.get("checked")
     checked = checked if isinstance(checked, (int, float)) and not isinstance(checked, bool) else 0
     updated = meta.get("updated")
+    if updated is None and copy.is_file():  # A record from before "updated" was kept: read it from the copy.
+        try:
+            updated = meta["updated"] = _tsm_parse(copy.read_bytes())[1]
+        except (OSError, ValueError):
+            pass
     old = isinstance(updated, (int, float)) and not isinstance(updated, bool) and time.time() - updated > TSM_STALE
     # ponytail: no lock, so two answers in the same second may both ask; add an flock if that ever matters.
     if time.time() - checked >= (TSM_STALE_CHECK if old else TSM_CHECK):
@@ -391,7 +402,10 @@ def _tsm_paths(region, realm, cache=None):
 
 def tsm_names(game, houses=(), cache=None):
     """{item id: name} from the copy of TSM's file on disk, or {}. Call tsm_prices first, which keeps it fresh."""
-    copy, _ = _tsm_paths(*tsm_place(game, houses), cache)
+    region, realm = tsm_place(game, houses)
+    if (os.environ.get("ROOK_WOW_TSM_URL") or TSM_URL) == "off" or not region or not realm:
+        return {}
+    copy, _ = _tsm_paths(region, realm, cache)
     try:
         rows = csv.DictReader(io.StringIO(copy.read_text(encoding="utf-8")))
         return {int(row["itemId"]): row.get("name") or "" for row in rows if (row.get("itemId") or "").isdigit()}
@@ -421,7 +435,7 @@ def lua_literal(value):
     """A value as read by rwh_lua, as Lua source, for a request to rwh_flb.lua."""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, (int, float)):
+    if isinstance(value, int) or isinstance(value, float) and math.isfinite(value):
         return repr(value)
     if isinstance(value, (str, bytes)):
         raw = value.encode() if isinstance(value, str) else value

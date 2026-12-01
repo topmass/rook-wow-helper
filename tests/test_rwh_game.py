@@ -268,6 +268,21 @@ class TsmPrices(unittest.TestCase):
                       'Creature-0-1-1-1-1-0000000001,"Boar",0xa48,0x0,1,0,0,0,0\n')
         self.assertEqual(rwh_game.current_realm(game), "PvP")
         self.assertEqual(rwh_game.tsm_place(game, ["PvP Horde", "PvE"])[1], "pvp-horde")
+        # A two-word name keeps its own hyphen, and a line where the player is only the target counts too.
+        with open(game / "Logs/WoWCombatLog.txt", "a") as log:
+            log.write('11/30/2026 10:00:01.000  SWING_DAMAGE,Creature-0-1-1-1-1-0000000001,"Boar",0xa48,0x0,'
+                      'Player-1-00000001,"Echo-Five-PvE-US",0x511,0x0,1,0,0,0,0\n')
+        self.assertEqual(rwh_game.current_realm(game), "PvE")
+
+    def test_an_old_record_learns_the_copys_age(self):
+        self.prices()
+        meta = self.cache / "tsm-us-pvp-horde.json"
+        record = json.loads(meta.read_text())
+        del record["updated"]  # As a record from before the age was kept.
+        record["checked"] -= 1000
+        meta.write_text(json.dumps(record))
+        self.prices()  # The copy says its prices are old, so the 15-minute check is due.
+        self.assertEqual(len(self.server.requests), 2)
 
     def test_failures_keep_the_copy_on_disk(self):
         self.prices()

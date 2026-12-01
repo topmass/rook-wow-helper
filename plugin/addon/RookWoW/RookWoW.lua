@@ -225,7 +225,8 @@ end
 local atBank = false
 frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        record()
+        local char = record()
+        char.gear = gear(char.gear)  -- Names and item levels while the game still knows them, for the logout save.
         if RookWoWDB.logs ~= false then logsOn() end
     elseif event == "PLAYER_LOGOUT" then
         snapshot()

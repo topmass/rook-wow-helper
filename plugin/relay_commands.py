@@ -136,7 +136,7 @@ def death(argv):
 
 
 def loot(argv):
-    minutes = int(argv[0]) if argv and argv[0].isdigit() else 30
+    minutes = int(argv[0]) if argv and argv[0].isascii() and argv[0].isdigit() else 30
     game = _game()
     path = logs.newest(game / "Logs", "WoWChatLog")
     if not path:
@@ -233,6 +233,8 @@ def prefs(argv):
     for field in ("spec", "setup"):  # Forever Leveling BiS's keys: "beast mastery" is beastmastery.
         if fields.get(field, "-") != "-":
             fields[field] = re.sub(r"[\s_-]+", "", fields[field].lower())
+    if not all(fields.values()):  # Such as a spec of only dashes.
+        sys.exit(usage)
     if fields.get("setup", "-") not in ("-", *SETUPS):
         sys.exit("setup takes " + ", ".join(SETUPS) + ".")
     if fields:
@@ -289,7 +291,7 @@ def quest(argv):
 
 
 SHOWN = 8  # Items one price answer lists. ponytail: a short word matches many items; the answer says how many more.
-SUFFIX = re.compile(r"\s+(of(?:\s+the)?\s+[A-Za-z']+)\Z", re.IGNORECASE)
+SUFFIX = re.compile(r"\s+(of(?:\s+the)?\s+[A-Za-z']+(?:\s+Wrath)?)\Z", re.IGNORECASE)
 
 
 def price(argv):
@@ -307,7 +309,7 @@ def price(argv):
         return exact or sorted((item for item, name in names.items() if text in name.lower()),
                                key=lambda item: len(names[item]))
     suffix = None
-    ids = [int(query)] if query.isdigit() else matches(query)
+    ids = [int(query)] if query.isascii() and query.isdigit() else matches(query)
     if not ids and (found := SUFFIX.search(query)):  # A random suffix, such as "of the Monkey", is not in TSM's names.
         ids, suffix = matches(query[:found.start()]), found.group(1)
     if not ids:
@@ -325,6 +327,9 @@ def price(argv):
             credit = True
             line += (f": lowest buyout {game_mod.money(low)} each" if low else ": none listed now") + \
                 f", TradeSkillMaster market value {game_mod.money(market)}{warn}"
+            if game_mod.tsm_old(updated) and prices.get(item):  # TSM's prices are old, so the player's own scan too.
+                line += "; Auctionator " + "; ".join(f"{house} {game_mod.money(copper)} each (scan {seen})"
+                                                     for house, copper, seen in prices[item])
         elif prices.get(item):
             line += ": Auctionator " + "; ".join(f"{house} {game_mod.money(copper)} each (scan {seen})"
                                                  for house, copper, seen in prices[item]) + warn
@@ -337,12 +342,12 @@ def price(argv):
         print(f"And {len(ids) - SHOWN} more items match. Give the full name or the item ID.")
     if credit:
         print(f"Pricing data from TradeSkillMaster, updated {game_mod.age(time.time() - updated)}.")
-        if time.time() - updated > game_mod.TSM_STALE:
+        if game_mod.tsm_old(updated):
             print(f"OLD PRICE: TradeSkillMaster's prices are {game_mod.age(time.time() - updated)}. Say how old they are.")
     if why:
         print(f"TradeSkillMaster: {why}" + (", so its prices are from the copy on disk." if tsm else
                                             ", so prices are from Auctionator."))
-    if ago is not None and any(prices.get(item) for item in ids[:SHOWN] if item not in tsm):
+    if ago is not None and any(prices.get(item) and (item not in tsm or game_mod.tsm_old(updated)) for item in ids[:SHOWN]):
         print("Auctionator prices are from the player's own last scan. " + _saved_note(ago))
 
 
@@ -362,7 +367,8 @@ def _named(keys, name, realm=""):
         who, _, theirs = str(key).partition("-")
         return (who.lower() == name.lower() or who.lower().startswith(name.lower() + " ")) and \
             (not realm or not theirs or theirs == realm)
-    return sorted((key for key in keys if match(key)), key=lambda key: str(key).partition("-")[2] != realm)
+    return sorted((key for key in keys if match(key)),
+                  key=lambda key: (str(key).partition("-")[0].lower() != name.lower(), str(key).partition("-")[2] != realm))
 
 
 def _upgrade_args(argv):
@@ -375,7 +381,7 @@ def _upgrade_args(argv):
     worn, names = {}, [name.lower() for name in GEAR_SLOTS]
     for pair in args.equipped:
         slot, _, item = pair.partition("=")
-        if slot.lower() not in names or not item.isdigit():
+        if slot.lower() not in names or not (item.isascii() and item.isdigit()):
             parser.error(f"--equipped takes SLOT=ID, with SLOT one of {', '.join(GEAR_SLOTS)} and ID 0 for empty")
         worn[names.index(slot.lower()) + 1] = int(item)
     return args, worn
@@ -411,13 +417,16 @@ def upgrades(argv):
     if not char:
         sys.exit("The Rook WoW add-on has no saved data yet, and I need its class, level and gear. "
                  "wowhelp-setup get rookwow installs it; then /reload once in the game.")
+    if not char.get("class") or not isinstance(char.get("level"), int):
+        sys.exit("The Rook WoW save has no class or level for this character yet. /reload in the game, then ask again.")
     name, _, realm = str(data["current"]).partition("-")
     seen_name, seen = notes_mod.latest_seen()
-    seen = seen if seen_name and seen_name.lower() == name.lower() else {}
+    seen = seen if seen_name and _named([seen_name], name) else {}
     level, race = char.get("level"), char.get("race")
-    if "level" in seen and seen["level"][0].isdigit() and seen["level"][1] > time.time() - ago:
+    if "level" in seen and seen["level"][0].isascii() and seen["level"][0].isdigit() and seen["level"][1] > time.time() - ago:
         level = int(seen["level"][0])  # The screen is newer than the save.
-    told = notes_mod.prefs(name)  # What the player said wins over the add-on's own choice.
+    told_keys = _named(notes_mod.prefs_names(), name)
+    told = notes_mod.prefs(told_keys[0]) if told_keys else {}  # What the player said wins over the add-on's own choice.
     race = told.get("race") or race
     if not race and "race" in seen:
         race = seen["race"][0]
@@ -488,6 +497,9 @@ def upgrades(argv):
                 market, low = tsm[item]
                 text += (f". Lowest buyout {game_mod.money(low)}" if low else ". None listed now") + \
                     f", TradeSkillMaster market value {game_mod.money(market)}"
+                if game_mod.tsm_old(updated) and prices.get(item):
+                    text += "; Auctionator " + "; ".join(f"{house} {game_mod.money(copper)} (scan {when})"
+                                                         for house, copper, when in prices[item])
             elif prices.get(item):
                 text += ". Auctionator " + "; ".join(f"{house} {game_mod.money(copper)} (scan {when})"
                                                      for house, copper, when in prices[item])
@@ -517,7 +529,7 @@ def upgrades(argv):
         print("No upgrade found for: " + ", ".join(empty) + ".")
     if any(item in tsm for item in ids):
         print(f"Pricing data from TradeSkillMaster, updated {game_mod.age(time.time() - updated)}.")
-        if time.time() - updated > game_mod.TSM_STALE:
+        if game_mod.tsm_old(updated):
             print(f"OLD PRICE: TradeSkillMaster's prices are {game_mod.age(time.time() - updated)}. Say how old they are.")
     if why and ids:
         print(f"TradeSkillMaster: {why}" + (", so its prices are from the copy on disk." if tsm else

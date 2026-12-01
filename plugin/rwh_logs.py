@@ -309,6 +309,9 @@ def my_realm(path):
     lines, _ = tail(path, 512 * 1024)
     for line in reversed(lines):
         row = _row(line) if "Player-" in line else None
-        if row and _me(row["src_flags"]) and row["src"].count("-") >= 2:
-            return row["src"].rsplit("-", 2)[1] or None
+        # The player's own name as source or target. Its last two parts are the realm and region; WoW: Forever's
+        # two-word names keep a hyphen of their own, such as Name-Two-PvP-US, so the realm is the part before last.
+        for who, flags in ((row["src"], row["src_flags"]), (row["dst"], row["dst_flags"])) if row else ():
+            if _me(flags) and who.count("-") >= 2:
+                return who.rsplit("-", 2)[1] or None
     return None

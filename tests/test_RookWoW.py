@@ -69,7 +69,7 @@ function LoggingCombat(on) if on ~= nil then logging.combat = on end return logg
 function LoggingChat(on) if on ~= nil then logging.chat = on end return logging.chat end
 
 dofile(arg[1])
-for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_EQUIPMENT_CHANGED", "BANKFRAME_OPENED", "MAIL_INBOX_UPDATE",
+for _, event in ipairs({ "PLAYER_LOGIN", "BANKFRAME_OPENED", "MAIL_INBOX_UPDATE",
     "TAXIMAP_OPENED" }) do
     handlers.event(nil, event)
 end
@@ -115,7 +115,7 @@ class AddOn(unittest.TestCase):
         char = db["chars"]["Echo Five-Realm One"]
         self.assertEqual((char["class"], char["race"]), ("Priest", 1))
         self.assertEqual(char["gear"][1], {"slot": "Head", "id": 6070, "name": "Wolfshead Helm", "ilvl": 20})
-        # The equip change recorded the vest's name, so the nameless link at logout keeps it.
+        # The login recorded the vest's name, so the nameless link at logout keeps it, with no equip change.
         self.assertEqual(char["gear"][2], {"slot": "Chest", "id": 2317, "name": "Thick Leather Vest", "ilvl": 20})
         self.assertEqual(char["bags"][2], {"id": 2589, "name": "Linen Cloth", "count": 12})
         self.assertEqual(char["bank"]["items"][1]["name"], "Silk Cloth")

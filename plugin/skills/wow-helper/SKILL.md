@@ -76,7 +76,7 @@ The bundled Rook WoW add-on sets pins with the game's own map pin. Always give i
 
 - In the zone the player is in: `/rw way X Y LABEL`.
 - In another zone: `/rw way ZONE X Y LABEL`. Write the zone's full name, such as `/rw way Elwynn Forest 42 65 Goldshire`.
-- If the game answers that `/rw` is unknown, the Rook WoW add-on is missing or off: run `relay.py wowhelp-setup get rookwow`, and ask the player to turn it on in the add-on list.
+- If the game answers that `/rw` is unknown, the Rook WoW add-on is missing or off. Ask the player to turn it on in the add-on list, or offer to install it, and run `relay.py wowhelp-setup get rookwow` only after a yes.
 - Say: "It's on your clipboard. Paste it into chat."
 
 ## Upgrades

@@ -70,11 +70,14 @@ class Loot(unittest.TestCase):
                     return str(stop.code)
             return out.getvalue()
         out = price("linen", "cloth")
-        self.assertIn("Linen Cloth [2589]: lowest buyout 25c each, TradeSkillMaster market value 30c.", out)
+        # TSM's prices here are from Nov 30, over 3 hours old, so the player's own Auctionator scan shows too.
+        self.assertIn("Linen Cloth [2589]: lowest buyout 25c each, TradeSkillMaster market value 30c; Auctionator "
+                      "PvP Horde 23c each (scan Nov 26).", out)
+        self.assertIn("Auctionator prices are from the player's own last scan.", out)
         self.assertIn(CREDIT, out)
         self.assertIn("OLD PRICE: TradeSkillMaster's prices are ", out)  # The stand-in's file is from 2026-11-30.
         self.assertEqual(price("2589"), out)
-        self.assertIn("Wool Cloth [2592]: none listed now, TradeSkillMaster market value 90c.", price("Wool Cloth"))
+        self.assertIn("Wool Cloth [2592]: none listed now, TradeSkillMaster market value 90c; Auctionator", price("Wool Cloth"))
         self.assertIn("cheapest listing of any suffix, so of the Monkey is not confirmed listed",
                       price("Linen Cloth of the Monkey"))
         self.assertIn("Silk Cloth [4306]: Auctionator PvP Horde ", price("4306").replace("Item [4306]", "Silk Cloth [4306]"))

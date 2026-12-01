@@ -178,6 +178,10 @@ class Upgrades(unittest.TestCase):
                     return str(stop.code)
             return out.getvalue()
         self.assertEqual(prefs(), "Nothing the player told me is kept for Echo.\n")
+        # Told under the full two-word name, it still counts for the first name the game gives.
+        prefs("name", "Echo Five", "spec", "survival")
+        self.assertIn("scores for Spec survival", self.upgrades()[1])
+        prefs("name", "Echo Five", "spec", "-")
         self.assertEqual(prefs("spec", "Beast Mastery", "setup", "dual-wield"),
                          "Echo, as the player told me: spec beastmastery, setup dualwield.\n")
         self.assertIn("scores for Spec beastmastery with a dual wield.", self.upgrades()[1])
@@ -185,6 +189,7 @@ class Upgrades(unittest.TestCase):
         prefs("setup", "-")
         self.assertIn("scores for Spec beastmastery with a two-hander.", self.upgrades()[1])
         self.assertTrue(prefs("spec").startswith("Usage: "))
+        self.assertTrue(prefs("spec", "--").startswith("Usage: "))  # Nothing left once made a key.
         # A race the player says wins over the one the add-on saved.
         prefs("race", "Orc")
         self.assertIn("a level 24 Orc Hunter", self.upgrades()[1])

@@ -76,6 +76,9 @@ GetItemCount = C_Item.GetItemCount
 ForeverLevelingBiSDB = req.db
 
 -- Load the add-on -------------------------------------------------------------------------------------------------
+-- The add-on runs with no way to start programs or open files: it needs neither, and its folder is the player's own.
+local loadfile, write = loadfile, io.write
+os.execute, os.remove, os.rename, io.popen, io.open, io.lines, dofile, debug = nil, nil, nil, nil, nil, nil, nil, nil
 local ns = {}
 for _, file in ipairs(FILES) do
     local load, err = loadfile(folder .. "/" .. file)
@@ -120,7 +123,7 @@ end
 -- Rank ------------------------------------------------------------------------------------------------------------
 local p = ns.GetProfile()
 if req.setup then  -- The weapon setup the player told Rook, in place of the one picked in the add-on's window.
-    ns.charDB.weapons = ns.charDB.weapons or {}
+    ns.charDB.weapons = type(ns.charDB.weapons) == "table" and ns.charDB.weapons or {}
     ns.charDB.weapons[p.classFile .. ":" .. p.spec] = req.setup
 end
 local gear = ns.GetEquipped(p)
@@ -130,6 +133,7 @@ gear = ns.PlanGear(p, gear, ranked)
 
 local wanted, slots = {}, {}
 for _, t in ipairs(req.sources) do wanted[t] = true end
+wanted.pvp = wanted.vendor  -- A PvP vendor is a vendor too.
 for _, key in ipairs(req.slots) do slots[key] = true end
 local anySource = next(wanted) == nil
 
@@ -208,4 +212,4 @@ for _, g in ipairs(ns.SlotGroups) do
                                       total = total, later = later }
     end
 end
-io.write(json(out), "\n")
+write(json(out), "\n")
