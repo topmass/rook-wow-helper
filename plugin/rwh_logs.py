@@ -336,12 +336,6 @@ def my_realm(path):
     return None
 
 
-def my_death(line):
-    """The player's name when a combat log line is the player's own death, else None."""
-    row = "UNIT_DIED" in line and _row(line)
-    return row["dst"] if row and row["event"] == "UNIT_DIED" and _me(row["dst_flags"]) else None
-
-
 class Follow:
     """The new complete lines of the newest stem log in logs_dir, from its end at the first look. A missing log
     waits. A log that comes back, or is new or shorter, such as after the player deleted it or the game started a
