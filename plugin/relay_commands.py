@@ -417,7 +417,7 @@ def upgrades(argv):
     if not char:
         sys.exit("The Rook WoW add-on has no saved data yet, and I need its class, level and gear. "
                  "wowhelp-setup get rookwow installs it; then /reload once in the game.")
-    if not char.get("class") or not isinstance(char.get("level"), int):
+    if not char.get("class") or type(char.get("level")) is not int:
         sys.exit("The Rook WoW save has no class or level for this character yet. /reload in the game, then ask again.")
     name, _, realm = str(data["current"]).partition("-")
     seen_name, seen = notes_mod.latest_seen()
@@ -534,7 +534,7 @@ def upgrades(argv):
     if why and ids:
         print(f"TradeSkillMaster: {why}" + (", so its prices are from the copy on disk." if tsm else
                                             ", so prices are from Auctionator."))
-    if auction_ago is not None and any(prices.get(item) for item in ids if item not in tsm):
+    if auction_ago is not None and any(prices.get(item) and (item not in tsm or game_mod.tsm_old(updated)) for item in ids):
         print("Auctionator prices are from the player's own last scan. " + _saved_note(auction_ago))
 
 

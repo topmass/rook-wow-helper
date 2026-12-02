@@ -77,11 +77,12 @@ ForeverLevelingBiSDB = req.db
 
 -- Load the add-on -------------------------------------------------------------------------------------------------
 -- The add-on runs with no way to start programs or open files: it needs neither, and its folder is the player's own.
-local loadfile, write = loadfile, io.write
-os.execute, os.remove, os.rename, io.popen, io.open, io.lines, dofile, debug = nil, nil, nil, nil, nil, nil, nil, nil
+local load_file, write = loadfile, io.write
+-- The add-on uses none of these. Without them it can load no library, start no program, and open no file.
+loadfile, dofile, io, os, package, require, debug = nil, nil, nil, nil, nil, nil, nil
 local ns = {}
 for _, file in ipairs(FILES) do
-    local load, err = loadfile(folder .. "/" .. file)
+    local load, err = load_file(folder .. "/" .. file)
     if not load then error("missing " .. file .. ": " .. tostring(err), 0) end
     loading = file
     load(NAME, ns)
@@ -198,7 +199,9 @@ for _, g in ipairs(ns.SlotGroups) do
         end
         local later, seen = {}, {}
         local paths = ranked.upcoming and ranked.upcoming[g.key]
-        for _, t in ipairs(anySource and { "all" } or req.sources) do
+        local kinds = anySource and { "all" } or req.sources
+        if wanted.pvp then kinds = { unpack(kinds) }; kinds[#kinds + 1] = "pvp" end  -- A PvP vendor is a vendor too.
+        for _, t in ipairs(kinds) do
             for _, e in ipairs(paths and paths[t] or {}) do
                 if not (wornIds[e.id] or seen[e.id]) then  -- An item with two sources counts once.
                     seen[e.id] = true
