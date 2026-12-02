@@ -79,7 +79,8 @@ ForeverLevelingBiSDB = req.db
 -- The add-on runs with no way to start programs or open files: it needs neither, and its folder is the player's own.
 local load_file, write = loadfile, io.write
 -- The add-on uses none of these. Without them it can load no library, start no program, and open no file.
-loadfile, dofile, io, os, package, require, debug = nil, nil, nil, nil, nil, nil, nil
+loadfile, dofile, io, os, package, require, module, debug = nil, nil, nil, nil, nil, nil, nil, nil
+load, loadstring, setfenv, getfenv, arg = nil, nil, nil, nil, nil  -- module() and load() could bring the rest back.
 local ns = {}
 for _, file in ipairs(FILES) do
     local load, err = load_file(folder .. "/" .. file)

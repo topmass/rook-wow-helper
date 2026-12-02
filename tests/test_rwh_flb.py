@@ -21,6 +21,11 @@ FILES = ("Core.lua", "Locale.lua", "Player.lua", "Data/Tables.lua", "Data/Items.
          "Data/SetBonuses.lua", "Data/ModelWeights.lua", "Weights.lua", "WeightProfiles.lua", "Racials.lua", "Hit.lua",
          "Scoring.lua", "Equipped.lua")
 CORE = '''local _, ns = ...
+-- The harness must leave the add-on no way to load a library, start a program or open a file.
+for _, name in ipairs({ "io", "os", "package", "require", "module", "debug", "loadfile", "dofile", "load",
+                        "loadstring", "setfenv", "getfenv" }) do
+    if _G[name] ~= nil then error("the add-on can reach " .. name, 0) end
+end
 CreateFrame("Frame"):SetScript("OnEvent", function(_, event) if event == "ADDON_LOADED" then ns.db = ForeverLevelingBiSDB end end)
 '''
 # Made-up items, each scoring its `score`, and just enough of the add-on's functions to rank them.
