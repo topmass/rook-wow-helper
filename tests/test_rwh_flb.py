@@ -118,7 +118,9 @@ class Upgrades(unittest.TestCase):
         for name in FILES:
             (self.addon / name).parent.mkdir(parents=True, exist_ok=True)
             (self.addon / name).write_text({"Core.lua": CORE, "Scoring.lua": SCORING}.get(name, "local _, ns = ...\n"))
-        (self.addon / "ForeverLevelingBiS.toc").write_text("## Interface: 16001\n")
+        (self.addon / "ForeverLevelingBiS.toc").write_text(  # As in the real .toc: Windows paths, a translation.
+            "## Interface: 16001\n\n" + "".join(name.replace("/", "\\") + "\n" for name in FILES)
+            + "Locales\\deDE.lua [AllowLoadTextLocale deDE]\n")
         for name, text in SAVES.items():
             (self.game / "WTF/Account/ACCOUNT1/SavedVariables" / name).write_text(text)
         self.env = mock.patch.dict(os.environ, {"ROOK_WOW_DIR": str(self.game), "ROOK_WOW_TSM_URL": self.server.pattern(),
