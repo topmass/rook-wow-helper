@@ -9,7 +9,14 @@ local NAME = "ForeverLevelingBiS"
 local FILES = {}
 for line in io.lines(folder .. "/" .. NAME .. ".toc") do
     local file = line:match("^([^#%s][^%[]-%.lua)%s*$")
-    if file then FILES[#FILES + 1] = file:gsub("\\", "/") end
+    if file then
+        file = file:gsub("\\", "/")
+        -- Only files inside the add-on's own folder: no absolute path, drive or parent folder.
+        if file:find("^/") or file:find(":") or ("/" .. file .. "/"):find("/%.%./") then
+            error("the .toc names a file outside the add-on: " .. file, 0)
+        end
+        FILES[#FILES + 1] = file
+    end
 end
 
 local chunk = assert(loadstring(io.read("*a"), "request"))
