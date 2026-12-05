@@ -19,7 +19,7 @@ import relay_commands  # noqa: E402
 FILES = ("Core.lua", "Locale.lua", "Player.lua", "Data/Tables.lua", "Data/Items.lua", "Data/Quests.lua",
          "Data/Zones.lua", "Data/Overrides.lua", "Data/ItemEffects.lua", "Data/ModelEffects.lua",
          "Data/SetBonuses.lua", "Data/ModelWeights.lua", "Weights.lua", "WeightProfiles.lua", "Racials.lua", "Hit.lua",
-         "Scoring.lua", "Equipped.lua")
+         "WeaponTypes.lua", "Scoring.lua", "Equipped.lua")
 CORE = '''local _, ns = ...
 -- The harness must leave the add-on no way to load a library, start a program or open a file.
 for _, name in ipairs({ "io", "os", "package", "require", "module", "debug", "loadfile", "dofile", "load",
@@ -30,6 +30,7 @@ CreateFrame("Frame"):SetScript("OnEvent", function(_, event) if event == "ADDON_
 '''
 # Made-up items, each scoring its `score`, and just enough of the add-on's functions to rank them.
 SCORING = '''local _, ns = ...
+assert(ns.WeaponTypes, "a file the .toc lists did not load")  -- (the real add-on split this out of Scoring.lua)
 ns.Classes = { { id = 3, file = "HUNTER", name = "Hunter" } }
 ns.Races = { { id = 8, name = "Troll", faction = "Horde" }, { id = 2, name = "Orc", faction = "Horde" } }
 ns.SlotGroups = { { key = "head", label = "Head", inv = { [1] = true }, equip = { 1 } },
@@ -117,8 +118,12 @@ class Upgrades(unittest.TestCase):
         self.addon = self.game / "Interface/AddOns/ForeverLevelingBiS"
         for name in FILES:
             (self.addon / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.addon / name).write_text({"Core.lua": CORE, "Scoring.lua": SCORING}.get(name, "local _, ns = ...\n"))
-        (self.addon / "ForeverLevelingBiS.toc").write_text("## Interface: 16001\n")
+            (self.addon / name).write_text({"Core.lua": CORE, "Scoring.lua": SCORING,
+                                            "WeaponTypes.lua": "local _, ns = ...\nns.WeaponTypes = {}\n"}
+                                           .get(name, "local _, ns = ...\n"))
+        (self.addon / "ForeverLevelingBiS.toc").write_text(  # As in the real .toc: Windows paths, a translation.
+            "## Interface: 16001\n\n" + "".join(name.replace("/", "\\") + "\n" for name in FILES)
+            + "Locales\\deDE.lua [AllowLoadTextLocale deDE]\n")
         for name, text in SAVES.items():
             (self.game / "WTF/Account/ACCOUNT1/SavedVariables" / name).write_text(text)
         self.env = mock.patch.dict(os.environ, {"ROOK_WOW_DIR": str(self.game), "ROOK_WOW_TSM_URL": self.server.pattern(),
@@ -207,6 +212,11 @@ class Upgrades(unittest.TestCase):
         self.assertTrue(code.startswith("I don't know this character's race"), code)
         relay_commands.notes_mod.save_seen("Echo", {"race": "troll"})
         self.assertEqual(self.upgrades("--slot", "neck")[0], 0)
+        toc = self.addon / "ForeverLevelingBiS.toc"
+        good = toc.read_text()
+        toc.write_text(good + "..\\Other\\Evil.lua\n")
+        self.assertIn("the .toc names a file outside the add-on: ../Other/Evil.lua", self.upgrades()[0])
+        toc.write_text(good)
         (self.addon / "Scoring.lua").write_text("error('the data changed shape')")
         code, _ = self.upgrades()
         self.assertIn("could not run outside the game (", code)

@@ -5,11 +5,19 @@
 -- It prints one JSON object: the profile it ranked for and, per slot, the worn gear and the upgrades.
 local folder = assert(arg[1], "usage: rwh_flb.lua ADDON_FOLDER < REQUEST")
 local NAME = "ForeverLevelingBiS"
--- The add-on's files that the scoring needs, in its own .toc order. Its window, tooltips and bag marks stay out.
-local FILES = { "Core.lua", "Locale.lua", "Player.lua", "Data/Tables.lua", "Data/Items.lua", "Data/Quests.lua",
-    "Data/Zones.lua", "Data/Overrides.lua", "Data/ItemEffects.lua", "Data/ModelEffects.lua", "Data/SetBonuses.lua",
-    "Data/ModelWeights.lua", "Weights.lua", "WeightProfiles.lua", "Racials.lua", "Hit.lua", "Scoring.lua",
-    "Equipped.lua" }
+-- The add-on's files, in its own .toc order, so a file it adds or splits loads as in the game. Translations stay out.
+local FILES = {}
+for line in io.lines(folder .. "/" .. NAME .. ".toc") do
+    local file = line:match("^([^#%s][^%[]-%.lua)%s*$")
+    if file then
+        file = file:gsub("\\", "/")
+        -- Only files inside the add-on's own folder: no absolute path, drive or parent folder.
+        if file:find("^/") or file:find(":") or ("/" .. file .. "/"):find("/%.%./") then
+            error("the .toc names a file outside the add-on: " .. file, 0)
+        end
+        FILES[#FILES + 1] = file
+    end
+end
 
 local chunk = assert(loadstring(io.read("*a"), "request"))
 setfenv(chunk, {})
@@ -54,6 +62,7 @@ function CreateFrame()
     return frame
 end
 function GetLocale() return "enUS" end
+CreateFont, SlashCmdList, StaticPopupDialogs = CreateFrame, {}, {}  -- (its window's files touch these as they load)
 print = function() end  -- Only the JSON answer goes to stdout.
 local who = {}
 function UnitClass() return who.className, who.classFile, who.classId end
