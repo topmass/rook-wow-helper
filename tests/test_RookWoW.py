@@ -143,6 +143,15 @@ class AddOn(unittest.TestCase):
         done = subprocess.run([lua, "-", str(ADDON)], input=modern + STUB, capture_output=True, text=True, timeout=30)
         char = rwh_lua.loads(done.stdout)["RookWoWDB"]["chars"]["Echo Five-Realm One"]
         self.assertEqual(rwh_lua.as_list(char["professions"]), [{"name": "Schneiderei", "rank": 80, "cap": 150}])
+        # A rogue: Lockpicking and Poisons come from the skill lines beside GetProfessions, under any heading.
+        rogue = modern + STUB.replace('{ "Weapon Skills", true },', '{ "Secondary Skills", true }, '
+                                      '{ "Lockpicking", false, nil, 95, nil, nil, 100 }, { "Class Skills", true }, '
+                                      '{ "Poisons", false, nil, 120, nil, nil, 125 }, { "Weapon Skills", true },')
+        done = subprocess.run([lua, "-", str(ADDON)], input=rogue, capture_output=True, text=True, timeout=30)
+        char = rwh_lua.loads(done.stdout)["RookWoWDB"]["chars"]["Echo Five-Realm One"]
+        self.assertEqual(rwh_lua.as_list(char["professions"]), [{"name": "Schneiderei", "rank": 80, "cap": 150},
+                                                                {"name": "Lockpicking", "rank": 95, "cap": 100},
+                                                                {"name": "Poisons", "rank": 120, "cap": 125}])
 
     def test_pin_in_this_or_another_zone(self):
         # A made-up map tree: the world, a continent, three zones, and a cave named like a zone and listed before it,
