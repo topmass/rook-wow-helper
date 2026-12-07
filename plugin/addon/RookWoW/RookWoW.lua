@@ -101,25 +101,26 @@ end
 
 -- The professions from GetProfessions, which names no heading, as other add-ons read them on this client.
 -- Without it, the skill lines under the Professions and Secondary Skills headings, as the character sheet groups them.
--- ponytail: English heading names in the fallback; add the localized names when a non-English client needs them.
+-- A rogue's Lockpicking and Poisons never come from GetProfessions, so they always come from the skill lines.
+-- ponytail: English heading and skill names; add the localized names when a non-English client needs them.
 local PROFESSION_HEADERS = { Professions = true, ["Secondary Skills"] = true }
+local ROGUE_SKILLS = { Lockpicking = true, Poisons = true }
 local function professions()
-    local rows, header, list = {}, nil, { safe(GetProfessions) }
+    local rows, seen, header, list = {}, {}, nil, { safe(GetProfessions) }
     for i = 1, 6 do -- Two professions, then archaeology, fishing, cooking and first aid, each nil when unlearned.
         local name, _, rank, cap = safe(GetProfessionInfo, list[i])
         if type(name) == "string" and type(rank) == "number" then
-            rows[#rows + 1] = { name = name, rank = rank, cap = cap }
+            rows[#rows + 1], seen[name] = { name = name, rank = rank, cap = cap }, true
         end
     end
-    if #rows > 0 then
-        return rows
-    end
+    local listed = #rows > 0
     for i = 1, safe(GetNumSkillLines) or 0 do
         local name, isHeader, _, rank, _, _, cap = safe(GetSkillLineInfo, i)
         if isHeader then
             header = name
-        elseif PROFESSION_HEADERS[header] and type(name) == "string" and type(rank) == "number" then
-            rows[#rows + 1] = { name = name, rank = rank, cap = cap }
+        elseif type(name) == "string" and type(rank) == "number" and not seen[name] and
+            (ROGUE_SKILLS[name] or not listed and PROFESSION_HEADERS[header]) then
+            rows[#rows + 1], seen[name] = { name = name, rank = rank, cap = cap }, true
         end
     end
     return rows
