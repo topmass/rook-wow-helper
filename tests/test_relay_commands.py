@@ -272,3 +272,46 @@ class SeenOnScreen(unittest.TestCase):
         self.assertEqual(self.run_command("wowhelp-data", ["seen"]), (0, "Nothing seen on screen yet.\n"))
         self.run_command("wowhelp-note", ["level", "25"])
         self.assertIn("Seen on screen for Echo Five: level 25 ", self.run_command("wowhelp-data", ["seen"])[1])
+
+    def test_character_notebook_is_separate_from_screen_notes(self):
+        run = lambda *args: self.run_command("wowhelp-note", list(args))
+        self.assertEqual(run("add", "Echo", "goal", "Find the inn")[0], 0)
+        self.assertEqual(run("add", "Delta", "tip", "Visit the bank")[0], 0)
+        self.assertEqual(run("recall", "echo"), (0, "Goal: Find the inn\n"))
+        self.assertEqual(run("forget", "echo", "Find the inn")[0], 0)
+        self.assertEqual(run("recall", "Echo"), (0, "No notes for Echo.\n"))
+        self.assertEqual(run("recall", "Delta"), (0, "Tip: Visit the bank\n"))
+        self.assertNotEqual(run("add", "Echo", "unknown", "text")[0], 0)
+
+    def test_live_data_quests_loot_and_setup_entry_points(self):
+        import time
+        from test_rwh_foreverlink import frame, PLAYER
+
+        game = Path(os.environ["ROOK_WOW_DIR"])
+        log = game / "Logs/General.log"
+        now = int(time.time())
+        player = {**PLAYER, "name": "Echo", "realm": "Realm One"}
+        log.write_bytes(frame(1, "player", now - 2, player) +
+                        frame(2, "pos", now - 1, {"map": "Westfall", "x": 30, "y": 42}) +
+                        frame(3, "stats", now - 1, {"armor": 500, "resistances": {"fire": 12}}) +
+                        frame(4, "quests", now - 1, {"quests": [{"title": "Lost Pages", "level": 20, "objectives": [
+                            {"objectiveText": "Gather pages", "have": 2, "need": 3}]}]}) +
+                        frame(5, "bags", now, {"items": [[500, 3]]}) +
+                        frame(6, "loot", now, {"id": 500, "name": "Rare Cloth", "count": 3, "vendor": 9}) +
+                        frame(7, "moneyLoot", now, {"copper": 14}) +
+                        frame(8, "player", now, {**player, "xp": player["xp"] + 7}))
+        code, location = self.run_command("wowhelp-data", ["location"])
+        self.assertEqual(code, 0, location)
+        self.assertIn("Westfall at 30, 42", location)
+        self.assertIn("Resistances fire: 12", self.run_command("wowhelp-data", ["stats"])[1])
+        self.assertIn("3 x Rare Cloth", self.run_command("wowhelp-data", ["find", "rare cloth"])[1])
+        quest = self.run_command("wowhelp-quest", [])[1]
+        self.assertIn("Gather pages (2/3)", quest)
+        self.assertIn("ForeverLink live", quest)
+        with mock.patch.dict(os.environ, {"ROOK_WOW_TSM_URL": "off"}):
+            loot = self.run_command("wowhelp-loot", [])[1]
+        for text in ("3 x Rare Cloth", "vendor 9c each", "Money looted: 14c", "Experience: 7"):
+            self.assertIn(text, loot)
+        with mock.patch.object(relay_commands.flk, "install_or_update", return_value="Installed") as update:
+            self.assertEqual(self.run_command("wowhelp-setup", ["update"]), (0, "Installed\n"))
+            update.assert_called_once_with(game)

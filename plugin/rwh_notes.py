@@ -2,6 +2,7 @@
 holds what Rook read on the game's screen, such as the level, between saves. The characters file holds what the player
 told Rook, such as their spec. The helper never writes into the game's files.
 """
+import fcntl
 import json
 import math
 import os
@@ -84,3 +85,26 @@ def save_seen(character, fields, now=None):
         entry[field] = {"value": value, "seen": time.time() if now is None else now}
     data[character] = entry
     _write(seen_path(), data)
+
+
+KINDS = ("goal", "reminder", "tip", "note")
+
+
+def notebook(character, add=None, forget=None):
+    """Read one character's notebook or atomically apply one edit."""
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    path = state / "rook/rook-wow-helper/notes/characters.json"
+    key = character.strip().casefold()
+    if add is None and forget is None:
+        return _read(path).get(key, [])
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (path.parent / "notes.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = _read(path)
+        rows = data.get(key, [])
+        if add is not None:
+            data[key] = rows + [{"kind": add[0], "text": add[1]}]
+        else:
+            data[key] = [row for row in rows if row["text"].casefold() != forget.casefold()]
+        _write(path, data)
+        return len(rows) - len(data[key])

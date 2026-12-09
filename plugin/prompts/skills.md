@@ -1,2 +1,2 @@
-In World of Warcraft, one command answers most questions. Run {python} {ROOT}/desktop/relay.py with wowhelp-death for what killed ⟦owner⟧, wowhelp-loot for recent loot and its price, wowhelp-quest for quests and map pins, wowhelp-price for an item's price, wowhelp-upgrades for gear upgrades, or wowhelp-data PART for the rest. For add-on setup and the rules, load the wow-helper skill.
+For WoW: Forever, use the foreverlink MCP tools for live character data. Run {python} {ROOT}/desktop/relay.py with wowhelp-upgrades for gear, wowhelp-price for market prices, wowhelp-lookup for QuestieDB locations, wowhelp-death for a death recap, or wowhelp-note for the player's notebook. Load the wow-helper skill for setup, command details and map pins.
 

@@ -17,11 +17,7 @@ if [ "${1:-}" = "--uninstall" ]; then
 	if [ -d "$TARGET" ]; then
 		rm -r "$TARGET"
 	fi
-	NOTEBOOK="${XDG_STATE_HOME:-$HOME/.local/state}/rook/plugins/$ID"  # What Rook noted and was told about each character.
-	if [ -d "$NOTEBOOK" ]; then
-		rm -r "$NOTEBOOK"
-	fi
-	# Drop its on or off choice from Rook's settings, so nothing of it is left.
+	# Drop its setting and keep the player's notes and add-on data.
 	"$PYTHON" - "$CONFIG/rook/settings.json" "$ID" <<'EOF'
 import json, os, sys
 path, pid = sys.argv[1], sys.argv[2]

@@ -1,18 +1,25 @@
 {
   "name": "Rook WoW Helper",
-  "version": "0.1.0",
-  "description": "WoW: Forever helper within the game's terms: reads screenshots, add-on saved data, and the game's own combat and chat logs.",
+  "version": "0.2.0",
+  "description": "Live WoW: Forever help powered by ForeverLink, the MIT-licensed project by Joe (hubeiqiao). Reads game logs and add-on saves. https://github.com/hubeiqiao/foreverlink",
   "activation": "opt-in",
   "skills": ["skills"],
   "commands": {
     "module": "relay_commands.py",
-    "names": ["wowhelp-setup", "wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades", "wowhelp-prefs"]
+    "names": ["wowhelp-setup", "wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades", "wowhelp-prefs", "wowhelp-lookup"]
   },
   "prompt_slots": {
     "skills": "prompts/skills.md"
   },
+  "mcp": [
+    {
+      "name": "foreverlink",
+      "command": ["python3", "./rwh_flk_mcp.py"],
+      "eager_tools": []
+    }
+  ],
   "hook_policy": {
-    "relay_commands": ["wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades", "wowhelp-prefs"]
+    "relay_commands": ["wowhelp-death", "wowhelp-loot", "wowhelp-quest", "wowhelp-data", "wowhelp-combat", "wowhelp-note", "wowhelp-price", "wowhelp-upgrades", "wowhelp-prefs", "wowhelp-lookup"]
   },
   "hold_command": "wowhelp-combat"
 }

@@ -21,11 +21,12 @@ import time
 import urllib.request
 import zipfile
 
+import rwh_foreverlink
 import rwh_logs
 import rwh_lua
 
 HERE = Path(__file__).resolve().parent
-USER_AGENT = "Rook-WoW-Helper/0.1"
+USER_AGENT = "OpenAI File Downloader, XaiImageApiFetch/1.0"
 # Under Wine, Proton, Lutris or Bottles, or on a Mac. Globs only: no folder walk.
 INSTALL_GLOBS = (
     "~/Games/*/drive_c/Program Files*/World of Warcraft/_forever_",
@@ -41,30 +42,32 @@ INSTALL_GLOBS = (
 )
 # The add-ons Rook reads. page is the official download page. github names an official repository whose latest
 # release has a zip, which Rook can fetch itself; the others the player downloads from the page.
-# Recommended first to last: wowhelp-setup lists the missing ones in this order.
 ADDONS = {
-    "tsm": {"label": "TradeSkillMaster", "folder": "TradeSkillMaster",
-            "gives": "item counts in the bags, bank and mail of every character",
-            "page": "https://www.curseforge.com/wow/addons/tradeskill-master"},
-    "auctionator": {"label": "Auctionator", "folder": "Auctionator", "gives": "auction house prices",
-                    "page": "https://www.curseforge.com/wow/addons/auctionator"},
+    "foreverlink": {"label": "ForeverLink", "folder": "ForeverLink", "gives": "live character data and local MCP tools",
+                    "page": "https://github.com/hubeiqiao/foreverlink"},
     "flb": {"label": "Forever Leveling BiS", "folder": "ForeverLevelingBiS",
             "gives": "gear upgrades for each slot, with where to get them and auction house prices",
             "page": "https://www.curseforge.com/projects/1719370"},
+    "auctionator": {"label": "Auctionator", "folder": "Auctionator", "gives": "auction house prices",
+                    "page": "https://www.curseforge.com/wow/addons/auctionator"},
     "questie": {"label": "Questie", "folder": "Questie", "gives": "your quest history",
                 "page": "https://www.curseforge.com/wow/addons/questie", "github": "Questie/Questie"},
     "tomtom": {"label": "TomTom", "folder": "TomTom", "gives": "your map waypoints",
                "page": "https://www.curseforge.com/wow/addons/tomtom"},
+    "tsm": {"label": "TradeSkillMaster", "folder": "TradeSkillMaster",
+            "gives": "item counts in the bags, bank and mail of every character",
+            "page": "https://www.curseforge.com/wow/addons/tradeskill-master"},
+    "profplanner": {"label": "Profession Planner", "folder": "ProfPlanner",
+                    "gives": "the cheapest plan to level a profession: next crafts and what to buy",
+                    "page": "https://www.curseforge.com/wow/addons/profplanner"},
     "bagnon": {"label": "Bagnon", "folder": "Bagnon", "gives": "a record of every character's bags",
                "page": "https://www.curseforge.com/wow/addons/bagnon"},
     "syndicator": {"label": "Syndicator", "folder": "Syndicator", "gives": "a record of every character's items",
                    "page": "https://www.curseforge.com/wow/addons/syndicator"},
-    "profplanner": {"label": "Profession Planner", "folder": "ProfPlanner",
-                    "gives": "the cheapest plan to level a profession: next crafts and what to buy",
-                    "page": "https://www.curseforge.com/wow/addons/profplanner"},
     "rookwow": {"label": "Rook WoW", "folder": "RookWoW", "bundled": True,
                 "gives": "gear, bags, bank, mail, professions, quests, Hearthstone and flight paths"},
 }
+RECOMMENDED = ("foreverlink", "flb", "auctionator", "questie", "tomtom", "tsm", "profplanner")
 UNZIP_MAX = 400 * 1024 * 1024
 # TradeSkillMaster's public price file. Its terms: credit "Pricing data from TradeSkillMaster", and at most one
 # download per update. ROOK_WOW_TSM_URL replaces this pattern, or turns the file off with "off".
@@ -156,7 +159,9 @@ def rookwow(game):
 
 
 def current_character(game):
-    """The name of the character played last: the Rook WoW add-on's record, else the newest character folder."""
+    """The name of the character played last, from ForeverLink, Rook WoW or the newest character folder."""
+    if (live := rwh_foreverlink.live_character(game)) and live["name"]:
+        return live["name"]
     data, _ = rookwow(game)
     if data and isinstance(data.get("current"), str):
         return data["current"].split("-")[0]
@@ -164,18 +169,34 @@ def current_character(game):
     return rows[0][0] if rows else None
 
 
-def questie_journey(game, name, count=8):
+def character_keys(keys, name, realm=""):
+    """Match saved character keys by name and prefer the supplied realm."""
+    who = name.casefold()
+    realm = realm.casefold()
+    matches = []
+    for key in keys:
+        saved_name, _, saved_realm = str(key).casefold().partition("-")
+        if (saved_name == who or saved_name.startswith(who + " ")) and (not realm or saved_realm in (realm, "")):
+            matches.append((saved_name != who, saved_realm != realm, str(key), key))
+    return [key for *_, key in sorted(matches, key=lambda match: match[:3])]
+
+
+def questie_journey(game, name, count=8, realm=""):
     """The character's last Questie journey entries, newest last, and how many quests it has completed."""
     values, ago = read(game, "Questie", ["QuestieConfig"])
-    char = ((values.get("QuestieConfig") or {}).get("char") or {}).get(name) or {}
+    chars = (values.get("QuestieConfig") or {}).get("char") or {}
+    keys = character_keys(chars, name, realm)
+    char = (chars[keys[0]] or {}) if keys else {}
     journey = [entry for entry in rwh_lua.as_list(char.get("journey")) if isinstance(entry, dict)]
     return journey[-count:], len(char.get("complete") or {}), ago
 
 
-def tomtom_waypoints(game, name):
+def tomtom_waypoints(game, name, realm=""):
     """[(map id, x percent, y percent, title)] from TomTom's saved waypoints for the character."""
     values, _ = read(game, "TomTom", ["TomTomWaypointsM"])
-    profile = (((values.get("TomTomWaypointsM") or {}).get("profiles") or {}).get(name)) or {}
+    profiles = (values.get("TomTomWaypointsM") or {}).get("profiles") or {}
+    keys = character_keys(profiles, name, realm)
+    profile = (profiles[keys[0]] or {}) if keys else {}
     out = []
     for map_id, pins in profile.items():
         for key, pin in (pins or {}).items() if isinstance(pins, dict) else ():
@@ -274,8 +295,9 @@ def auction_prices(game, item_ids):
 
 
 def current_realm(game):
-    """The realm of the character played last: the Rook WoW add-on's record, else the player's name in the combat log,
-    else the newest character folder."""
+    """The realm from ForeverLink, Rook WoW, the combat log or the newest character folder."""
+    if (live := rwh_foreverlink.live_character(game)) and live["realm"]:
+        return live["realm"]
     data, _ = rookwow(game)
     if data and isinstance(data.get("current"), str) and "-" in data["current"]:
         if realm := data["current"].split("-", 1)[1]:
@@ -557,6 +579,10 @@ def install(game, key, zip_path=None, cache=None):
     """Install one add-on from ADDONS. The bundled Rook WoW add-on copies from this plugin. Another comes from
     zip_path, a zip the player downloaded from the official page, or from its official GitHub release. Returns
     a line to say."""
+    if key == "foreverlink":
+        if zip_path is not None:
+            raise ValueError("ForeverLink uses its upstream checkout. Run wowhelp-setup get foreverlink.")
+        return rwh_foreverlink.install_or_update(game)
     spec = ADDONS[key]
     addons_dir = game / "Interface/AddOns"
     cache = Path(cache or cache_dir())

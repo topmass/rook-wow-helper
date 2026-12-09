@@ -115,7 +115,7 @@ local race = tonumber(req.race) and find(ns.Races, req.race, "id") or find(ns.Ra
 if not race and tostring(req.race):lower() == "undead" then race = find(ns.Races, "Scourge", "name") end
 if not race then error("unknown race " .. tostring(req.race), 0) end
 who = { className = class.name, classFile = class.file, classId = class.id, raceName = race.name,
-        raceFile = race.name, raceId = race.id, faction = race.faction }
+        raceFile = race.name, raceId = race.id, faction = req.faction or race.faction }
 
 -- Worn items with a random suffix: the link carries the suffix whose words end the saved name.
 for slot, worn in pairs(req.equipped) do

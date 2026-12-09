@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -203,6 +204,26 @@ class Upgrades(unittest.TestCase):
         # A race the player says wins over the one the add-on saved.
         prefs("race", "Orc")
         self.assertIn("a level 24 Orc Hunter", self.upgrades()[1])
+
+    def test_live_profile_and_gear_replace_saves_when_captured(self):
+        from test_rwh_foreverlink import frame, PLAYER
+
+        log = self.game / "Logs/General.log"
+        now = int(time.time())
+        log.write_bytes(frame(1, "player", now, {**PLAYER, "level": 25}) +
+                        frame(2, "talents", now, {"active": 1, "groups": [{"group": 1, "trees": [
+                            {"points": 0}, {"points": 4}, {"points": 16}]}]}))
+        code, out = self.upgrades("--slot", "head", "--source", "quest")
+        self.assertEqual(code, 0, out)
+        self.assertIn("level 25 Troll Hunter", out)
+        self.assertIn("Spec survival", out)
+        self.assertIn("Old Hat [10]", out)
+        with log.open("ab") as handle:
+            handle.write(frame(3, "equip", now, {"items": [[1, 12, {"name": "Boss Hat"}]]}))
+        code, out = self.upgrades("--slot", "head", "--source", "quest")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Boss Hat [12]", out)
+        self.assertIn("Gear: ForeverLink live", out)
 
     def test_what_is_missing_is_said(self):
         self.assertEqual(self.upgrades("--equipped", "Hat=1")[0], 2)

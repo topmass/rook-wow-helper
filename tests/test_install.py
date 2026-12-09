@@ -24,6 +24,7 @@ class Install(unittest.TestCase):
     def setUp(self):
         self.base = Path(tempfile.mkdtemp(prefix="rwh-install-"))
         self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.base / "home"), "LANG": "C.UTF-8",
+                    "PYTHONDONTWRITEBYTECODE": "1",
                     "XDG_RUNTIME_DIR": str(self.base / "run"), "ROOK_RELAY": str(RELAY), "ROOK_WOW_TSM_URL": "off",
                     **{f"XDG_{name}_HOME": str(self.base / name.lower()) for name in ("CONFIG", "STATE", "DATA", "CACHE")}}
         (self.base / "run").mkdir(mode=0o700)
@@ -57,6 +58,27 @@ class Install(unittest.TestCase):
         print("$ relay.py plugin check\n" + check)
         self.assertEqual(code, 0, check)
         self.assertIn("Every plugin checks out.", check)
+        code, resolved = self.run_in(PYTHON, "-c", """
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+import plugin_loader as loader
+state = loader.activation()
+plugin = next(p for p in state["active_plugins"] if p["id"] == "rook-wow-helper")
+assert not any("rook-wow-helper" in message for message in state["diagnostics"]), state["diagnostics"]
+root = Path(plugin["root"])
+manifest = json.loads((root / "plugin.json").read_text())
+assert all(loader.command(name) == ("rook-wow-helper", str(root / "relay_commands.py"))
+           for name in manifest["commands"]["names"])
+assert "wowhelp-lookup" in loader.guard_policy()["relay_commands"]
+assert "wowhelp-combat" in loader.hold_commands()
+assert (root / "skills/wow-helper/SKILL.md").is_file()
+assert str(root / "skills") in loader.skill_dirs()[1]
+assert any(pid == "rook-wow-helper" and "wowhelp-lookup" in text for pid, text in loader.slot_entries("skills"))
+assert loader.server_configs()["foreverlink"]["args"] == [str(root / "rwh_flk_mcp.py")]
+""", str(ROOK / "desktop"))
+        self.assertEqual(code, 0, resolved)
         # A Rook that renders user plugin skills fills in the path at each start; for an older one install.sh wrote it.
         code, skill = self.run_in(PYTHON, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import harness; "
                                   "print(*(p.joinpath('wow-helper/SKILL.md').read_text() for p in harness.plugin_user_skills()))",
@@ -80,7 +102,9 @@ class Install(unittest.TestCase):
             code, out = self.relay(*args)
             outputs[" ".join(args)] = (code, out)
             print(f"$ relay.py {' '.join(args)}  (exit {code})\n{out}")
-        self.assertIn("Wired in: TradeSkillMaster, Auctionator, Questie, TomTom.", outputs["wowhelp-setup"][1])
+        self.assertIn("Wired in: Auctionator, Questie, TomTom, TradeSkillMaster.", outputs["wowhelp-setup"][1])
+        self.assertIn("Missing: ForeverLink", outputs["wowhelp-setup"][1])
+        self.assertNotIn("Missing: Rook WoW", outputs["wowhelp-setup"][1])
         self.assertIn("Game language: deDE. The chat log reader knows only the English", outputs["wowhelp-setup"][1])
         self.assertIn("Killing blow: Defias Thug, melee, 140 damage, 37 past zero.", outputs["wowhelp-death"][1])
         # No network here: TSM is off, so Auctionator answers. test_relay_commands checks TSM against a stand-in.
@@ -97,10 +121,17 @@ class Install(unittest.TestCase):
         log.chmod(0)  # A locked log gives one plain sentence.
         self.assertEqual(self.relay("wowhelp-death"), (1, "I could not read WoWCombatLog.txt: permission denied.\n"))
         log.chmod(0o600)
+        self.assertEqual(self.relay("wowhelp-note", "add", "Echo", "goal", "Visit Westfall")[0], 0)
+        notes = Path(self.env["XDG_STATE_HOME"], "rook/rook-wow-helper/notes/characters.json")
+        foreverlink = Path(self.env["XDG_DATA_HOME"], "rook/foreverlink/.forever-state")
+        foreverlink.mkdir(parents=True)
+        (foreverlink / "latest.json").write_text("{}")
         # Uninstall: the folder and its settings entry go, and Rook lists no such plugin.
         code, out = self.run_in("sh", str(HERE.parent / "install.sh"), "--uninstall")
         self.assertEqual(code, 0, out)
         self.assertFalse((config / "plugins/rook-wow-helper").exists())
+        self.assertIn("Visit Westfall", notes.read_text())
+        self.assertEqual((foreverlink / "latest.json").read_text(), "{}")
         settings = json.loads((config / "settings.json").read_text())
         self.assertNotIn("rook-wow-helper", settings.get("plugins", {}))
         self.env["ROOK_RELAY"] = str(self.base / "no-rook/relay.py")  # A second uninstall needs no Rook either.
@@ -111,7 +142,7 @@ class Install(unittest.TestCase):
         self.assertEqual(self.run_in(PYTHON, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import harness; "
                                      "print(harness.plugin_user_skills())", str(ROOK / "desktop")), (0, "()\n"))
         left = sorted(str(path.relative_to(self.base)) for path in self.base.rglob("*")
-                      if "wow" in path.name.lower() and "wine" not in path.parts)
+                      if "wow" in path.name.lower() and ("config" in path.parts or "run" in path.parts))
         print("$ leftovers named *wow* outside the scratch game:", left)
         self.assertEqual(left, [])
 
