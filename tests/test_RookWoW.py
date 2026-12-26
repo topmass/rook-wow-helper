@@ -37,7 +37,7 @@ function GetDetailedItemLevelInfo() return 20 end
 local skills = { { "Professions", true }, { "Tailoring", false, nil, 76, nil, nil, 150 },
     { "Weapon Skills", true }, { "Maces", false, nil, 60, nil, nil, 60 } }
 function GetNumSkillLines() return #skills end
-function GetSkillLineInfo(i) return unpack(skills[i]) end
+function GetSkillLineInfo(i) return unpack(skills[i], 1, 7) end  -- Bounds: LuaJIT stops unpack at a nil.
 local bag = { [0] = { { hyperlink = "|cffffffff|Hitem:6948::::|h[Hearthstone]|h|r", stackCount = 1, itemID = 6948 },
     { hyperlink = "|cffffffff|Hitem:2589::::|h[Linen Cloth]|h|r", stackCount = 12, itemID = 2589 } },
     [-1] = { { hyperlink = "|cffffffff|Hitem:4306::::|h[Silk Cloth]|h|r", stackCount = 5, itemID = 4306 } } }
@@ -152,6 +152,19 @@ class AddOn(unittest.TestCase):
         self.assertEqual(rwh_lua.as_list(char["professions"]), [{"name": "Schneiderei", "rank": 80, "cap": 150},
                                                                 {"name": "Lockpicking", "rank": 95, "cap": 100},
                                                                 {"name": "Poisons", "rank": 120, "cap": 125}])
+        # WoW: Forever gives the skill lines only through C_SkillInfo, as a table per line, with no global calls.
+        lines = ('{ { name = "Secondary Skills", isHeader = true }, { name = "Lockpicking", rank = 93, maxRank = 265 }, '
+                 '{ name = "Poisons", rank = 260, max = 265 } }')
+        only = modern + STUB.replace(
+            "function GetNumSkillLines() return #skills end\nfunction GetSkillLineInfo(i) return unpack(skills[i], 1, 7) end  -- Bounds: LuaJIT stops unpack at a nil.",
+            f"local lines = {lines}\nC_SkillInfo = {{ GetNumSkillLines = function() return #lines end, "
+            "GetSkillLineInfo = function(i) return lines[i] end }")
+        self.assertNotIn("function GetSkillLineInfo", only)
+        done = subprocess.run([lua, "-", str(ADDON)], input=only, capture_output=True, text=True, timeout=30)
+        char = rwh_lua.loads(done.stdout)["RookWoWDB"]["chars"]["Echo Five-Realm One"]
+        self.assertEqual(rwh_lua.as_list(char["professions"]), [{"name": "Schneiderei", "rank": 80, "cap": 150},
+                                                                {"name": "Lockpicking", "rank": 93, "cap": 265},
+                                                                {"name": "Poisons", "rank": 260, "cap": 265}])
 
     def test_pin_in_this_or_another_zone(self):
         # A made-up map tree: the world, a continent, three zones, and a cave named like a zone and listed before it,
