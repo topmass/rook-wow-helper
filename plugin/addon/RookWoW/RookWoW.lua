@@ -105,6 +105,21 @@ end
 -- ponytail: English heading and skill names; add the localized names when a non-English client needs them.
 local PROFESSION_HEADERS = { Professions = true, ["Secondary Skills"] = true }
 local ROGUE_SKILLS = { Lockpicking = true, Poisons = true }
+
+-- Skill line i as its name, whether it is a heading, its rank and its cap. WoW: Forever gives the skill lines only
+-- through C_SkillInfo, so the old global calls are the fallback.
+local function skillLine(i)
+    if C_SkillInfo and C_SkillInfo.GetSkillLineInfo then
+        local info = safe(C_SkillInfo.GetSkillLineInfo, i)
+        if type(info) == "table" then
+            return info.name, info.isHeader, info.rank, info.maxRank or info.max
+        end
+        return nil
+    end
+    local name, isHeader, _, rank, _, _, cap = safe(GetSkillLineInfo, i)
+    return name, isHeader, rank, cap
+end
+
 local function professions()
     local rows, seen, header, list = {}, {}, nil, { safe(GetProfessions) }
     for i = 1, 6 do -- Two professions, then archaeology, fishing, cooking and first aid, each nil when unlearned.
@@ -114,8 +129,10 @@ local function professions()
         end
     end
     local listed = #rows > 0
-    for i = 1, safe(GetNumSkillLines) or 0 do
-        local name, isHeader, _, rank, _, _, cap = safe(GetSkillLineInfo, i)
+    local count = C_SkillInfo and C_SkillInfo.GetNumSkillLines and safe(C_SkillInfo.GetNumSkillLines) or
+        safe(GetNumSkillLines)
+    for i = 1, type(count) == "number" and count or 0 do
+        local name, isHeader, rank, cap = skillLine(i)
         if isHeader then
             header = name
         elseif type(name) == "string" and type(rank) == "number" and not seen[name] and
